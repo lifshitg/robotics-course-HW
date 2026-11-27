@@ -58,23 +58,18 @@ def build_prm(
         raise ValueError(
             f'Sampling budget exhausted: {len(points) - 2}/{samples} accepted '
             f'after {draws} draws')
-    tree = cKDTree(points)
-    _, nearest = tree.query(points, k=min(neighbors + 1, len(points)))
+    _, nearest = cKDTree(points).query(points, k=min(neighbors + 1, len(points)))
+    pairs = {(min(index, int(other)), max(index, int(other)))
+             for index, candidates in enumerate(nearest)
+             for other in candidates if int(other) != index}
     adjacency: list[list[tuple[int, float]]] = [[] for _ in points]
-    checked: set[tuple[int, int]] = set()
-    for index, candidates in enumerate(nearest):
-        for candidate in candidates:
-            other = int(candidate)
-            if other == index:
-                continue
-            pair = (min(index, other), max(index, other))
-            if pair in checked:
-                continue
-            checked.add(pair)
-            if edge_is_free(grid, points[index], points[other]):
-                cost = math.dist(points[index], points[other])
-                adjacency[index].append((other, cost))
-                adjacency[other].append((index, cost))
+    for index, other in sorted(pairs):
+        if edge_is_free(grid, points[index], points[other]):
+            cost = math.dist(points[index], points[other])
+            if not math.isfinite(cost):
+                raise ValueError('PRM edge length must be finite')
+            adjacency[index].append((other, cost))
+            adjacency[other].append((index, cost))
     return Roadmap(
         tuple(points), tuple(tuple(sorted(edges)) for edges in adjacency),
-        draws, len(checked))
+        draws, len(pairs))

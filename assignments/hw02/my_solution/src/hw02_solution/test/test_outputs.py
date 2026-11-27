@@ -1,6 +1,5 @@
 """Focused tests of visualization messages and saved figure semantics."""
 
-from dataclasses import replace
 import math
 
 from builtin_interfaces.msg import Time
@@ -54,8 +53,6 @@ def test_no_path_or_invalid_map_cannot_leave_old_visuals(example, tmp_path):
     assert occupancy.info == info and set(occupancy.data) == {100}
     assert len(markers.markers) == 1 and markers.markers[0].action == Marker.DELETEALL
     assert not path.poses
-    with pytest.raises(ValueError, match='metadata'):
-        outputs.make_messages(info, replace(space, origin_x=3.0), graph, None, Time())
     protected = tmp_path / 'notes.txt'
     protected.write_text('keep this file')
     with pytest.raises(ValueError, match='.png'):

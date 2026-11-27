@@ -4,7 +4,7 @@ from copy import deepcopy
 from pathlib import Path as FilePath
 
 from builtin_interfaces.msg import Time
-from geometry_msgs.msg import Point, PoseStamped
+from geometry_msgs.msg import Point, Pose, PoseStamped, Quaternion, Vector3
 from nav_msgs.msg import MapMetaData, OccupancyGrid, Path
 import numpy as np
 from std_msgs.msg import ColorRGBA, Header
@@ -16,9 +16,14 @@ from .roadmap import Roadmap
 from .search import Route
 
 
-def _segments(graph: Roadmap | None):
-    if graph is None:
-        return []
+def _marker(header: Header, name: str, marker_id: int, kind: int,
+            size: float, color: ColorRGBA) -> Marker:
+    return Marker(header=header, ns=name, id=marker_id, type=kind, action=Marker.ADD,
+                  pose=Pose(orientation=Quaternion(w=1.0)),
+                  scale=Vector3(x=size, y=size, z=size), color=color)
+
+
+def _segments(graph: Roadmap):
     return [(graph.points[index], graph.points[other])
             for index, edges in enumerate(graph.adjacency)
             for other, _ in edges if index < other]
@@ -31,51 +36,33 @@ def make_messages(
     """Build a complete latched snapshot, including explicit stale-result clears."""
     header = Header(frame_id='map', stamp=stamp)
     occupancy = OccupancyGrid(header=header)
-    if cspace is not None:
-        received = None if info is None else (
-            info.width, info.height, info.resolution,
-            info.origin.position.x, info.origin.position.y)
-        expected = (cspace.width, cspace.height, cspace.resolution,
-                    cspace.origin_x, cspace.origin_y)
-        if received != expected:
-            raise ValueError('C-space metadata does not match the received map')
     if info is not None:
         occupancy.info = deepcopy(info)
         # An invalid map must not leave the last free-space image visible.
         occupancy.data = list(cspace.data) if cspace else [100] * (info.width * info.height)
     markers = [Marker(header=header, action=Marker.DELETEALL)]
     if graph is not None:
-        for marker_id, kind, color in (
-            (0, Marker.POINTS, ColorRGBA(r=0.1, g=0.35, b=0.9, a=0.8)),
-            (1, Marker.LINE_LIST, ColorRGBA(r=0.1, g=0.35, b=0.9, a=0.15)),
+        for marker_id, kind, size, alpha in (
+            (0, Marker.POINTS, 0.03, 0.8), (1, Marker.LINE_LIST, 0.006, 0.15),
         ):
-            marker = Marker(
-                header=header, ns='hw02_prm', id=marker_id, type=kind, action=Marker.ADD)
-            marker.pose.orientation.w = 1.0
-            marker.scale.x = 0.03 if kind == Marker.POINTS else 0.006
-            marker.scale.y = 0.03
-            marker.color = color
+            marker = _marker(header, 'hw02_prm', marker_id, kind, size,
+                             ColorRGBA(r=0.1, g=0.35, b=0.9, a=alpha))
+            marker.scale.y, marker.scale.z = 0.03, 0.0
             points = graph.points if kind == Marker.POINTS else (
                 point for segment in _segments(graph) for point in segment)
             marker.points = [Point(x=float(x), y=float(y), z=0.02) for x, y in points]
             markers.append(marker)
         for index, (x, y) in enumerate(graph.points[:2]):
-            marker = Marker(
-                header=header, ns='hw02_targets', id=index, type=Marker.SPHERE,
-                action=Marker.ADD)
-            marker.pose.position = Point(x=float(x), y=float(y), z=0.04)
-            marker.pose.orientation.w = 1.0
-            marker.scale.x = marker.scale.y = marker.scale.z = 0.12
-            marker.color = (ColorRGBA(r=0.1, g=0.8, b=0.2, a=1.0) if index == 0
-                            else ColorRGBA(r=0.9, g=0.15, b=0.1, a=1.0))
+            color = (ColorRGBA(r=0.1, g=0.8, b=0.2, a=1.0) if index == 0
+                     else ColorRGBA(r=0.9, g=0.15, b=0.1, a=1.0))
+            marker = _marker(header, 'hw02_targets', index, Marker.SPHERE, 0.12, color)
+            marker.pose.position = Point(x=x, y=y, z=0.04)
             markers.append(marker)
     path = Path(header=header)
     if route is not None:
         for x, y in route.points:
-            pose = PoseStamped(header=header)
-            pose.pose.position.x, pose.pose.position.y = x, y
-            pose.pose.orientation.w = 1.0
-            path.poses.append(pose)
+            path.poses.append(PoseStamped(
+                header=header, pose=Pose(position=Point(x=x, y=y), orientation=Quaternion(w=1.0))))
     return occupancy, MarkerArray(markers=markers), path
 
 

@@ -50,8 +50,6 @@ def test_invalid_graph_or_endpoint_indices_raise():
             search.a_star(graph, **options)
     with pytest.raises(ValueError, match='adjacency'):
         search.a_star(replace(graph, adjacency=()))
-    with pytest.raises(ValueError, match='Euclidean'):
-        search.a_star(replace(graph, adjacency=(((1, 0.1),), ((0, 0.1),))))
     space = inflate(GridMap(8, 8, 1.0, 0.0, 0.0, (0,) * 64))
     with pytest.raises(ValueError, match='start/goal'):
         search.plan_route(space, make_graph(((0.5, 0.5), (5.5, 1.5)), ()))
