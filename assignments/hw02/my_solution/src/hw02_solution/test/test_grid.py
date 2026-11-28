@@ -15,11 +15,7 @@ def grid():
 def test_row_major_order_and_world_coordinates(grid):
     assert grid.world_to_grid(2.1, -1.4) == (1, 2)
     assert grid.data[1 * grid.width + 2] == 6
-    assert grid.grid_to_world(1, 2) == (2.25, -1.25)
     assert grid.world_to_grid(1.0, -2.0) == (0, 0)
-    for row in range(grid.height):
-        for column in range(grid.width):
-            assert grid.world_to_grid(*grid.grid_to_world(row, column)) == (row, column)
 
 
 @pytest.mark.parametrize('point', [
@@ -29,12 +25,6 @@ def test_row_major_order_and_world_coordinates(grid):
 def test_invalid_world_coordinates(grid, point):
     with pytest.raises(ValueError):
         grid.world_to_grid(*point)
-
-
-@pytest.mark.parametrize('cell', [(-1, 0), (0, -1), (3, 0), (0, 4)])
-def test_invalid_grid_coordinates(grid, cell):
-    with pytest.raises(ValueError):
-        grid.grid_to_world(*cell)
 
 
 @pytest.mark.parametrize('changes', [

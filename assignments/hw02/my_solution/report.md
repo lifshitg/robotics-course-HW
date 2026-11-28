@@ -1,6 +1,6 @@
 # HW02: Configuration Space, PRM and A*
 
-The implementation receives the provided map/start/goal, constructs configuration
+The one-shot implementation receives the provided static map/start/goal, constructs configuration
 space and our own PRM/A*, publishes results, and optionally executes waypoints
 through `RobotClient`. No perception, SLAM, Nav2, reference planner, hardcoded
 obstacle coordinates, or layout-dependent planning branch is used.
@@ -79,16 +79,17 @@ $$q=(x,y),\qquad R=0.25+0.05=0.30\ {\rm m}.$$
 
 The circular footprint is heading-independent; the helper handles turning.
 The raw map is row-major: `data[row * width + column]`, columns=X, rows=Y.
-Conversion uses received origin/resolution and returns cell centers for grid-to-world.
+World-to-grid conversion uses the received origin/resolution.
 Upper extents are excluded. Received float32 resolution can floor nominal grid-line
 positions into preceding cells; no hardcoded map metadata replaces it.
 
 [grid.py](src/hw02_solution/hw02_solution/grid.py) and
 [planner_inputs.py](src/hw02_solution/hw02_solution/planner_inputs.py) validate
-frames, finite coordinates, dimensions, resolution, data length/range, planar
-targets and axis-aligned origin. Unsupported rotated/nonplanar maps are rejected.
-Inputs use reliable/transient-local QoS and `use_sim_time`; measured pose already
-uses `map`, so no handwritten transform is needed.
+frames, finite coordinates, dimensions, resolution, data length/range and planar
+targets. The provided map has axis-aligned identity rotation; supporting arbitrary
+rotated maps is outside HW02. Inputs use reliable/transient-local QoS and
+`use_sim_time`. Each input is stored once after validation; later publications
+are ignored rather than compared, updated, or used for replanning.
 
 [cspace.py](src/hw02_solution/hw02_solution/cspace.py) treats unknown `-1` and
 all nonzero cells as occupied. A C-space cell is blocked when any part of its
@@ -123,12 +124,12 @@ stored symmetrically with Euclidean weight. SciPy `cKDTree` finds candidates onl
 | Maximum draws | 20000, including rejected/duplicate candidates |
 | Seed | 0, 1, or 2 |
 | Distance cutoff | None |
-| Attempts/retries | One attempt, zero retries per changed valid input set |
+| Attempts/retries | One planning attempt per process, zero retries |
 
 Undirected choices can yield more than 30 final neighbors. Distinct candidate
 pairs are bounded by vertex-count times neighbor-count. Exhausted sampling is an
-explicit failure, not a successful partial graph. Unchanged latched inputs don't
-rebuild or repeatedly retry failed/no-path plans.
+explicit failure, not a successful partial graph. Later latched inputs never
+rebuild or retry a failed/no-path plan. Restart the world and node for a new run.
 
 [search.py](src/hw02_solution/hw02_solution/search.py) uses our own heap-based A*:
 
@@ -136,23 +137,24 @@ $$w(u,v)=\|u-v\|_2,\qquad h(v)=\|v-q_g\|_2,\qquad f(v)=g(v)+h(v).$$
 
 Euclidean heuristic is admissible/consistent for the validated PRM's weights.
 Stale heap entries are skipped; only improved costs are queued. Reconstruction
-must include start/goal and actual roadmap edges, and full segments are rechecked.
+walks the parent chain from goal back to start, so only a complete graph route
+is returned. PRM has already checked every accepted edge; A* does not repeat those checks.
 Disconnected goals return no route, never a partial success; coincident endpoints
 support zero length. This is shortest within the graph, not a globally shortest
 continuous route. A* consumes our validated PRM, not arbitrary external graph data.
 
 [execution.py](src/hw02_solution/hw02_solution/execution.py) polls one helper
 future at a time on a steady-clock timer while ROS continues spinning. It waits
-at most 30 wall seconds for helper/fresh pose, requires start alignment within
-0.03 m and a safe initial connection, then sends the start waypoint and subsequent
-destinations. Each advance requires success and measured arrival within 0.03 m.
-The helper arrives within 0.02 m and stops before success.
+at most 30 wall seconds for helper discovery, then sends the start waypoint and
+subsequent destinations. Each advance requires a successful helper result;
+the helper verifies measured arrival within 0.02 m and stops before success.
+As instructed, all demonstrations begin in a fresh world at the supplied start.
 
 The provided helper handles steering, contacts, stale feedback, a two-wall-second
 clock stall, 120-second destination deadline and 130-second client response
-deadline. Student code retains fresh-pose/arrival checks but no duplicate clock
-watchdog. Changed/invalid inputs, failed motion or missing helper cancel and
-latch failure. Restart world/node after failure or completion; no automatic resume.
+deadline. Student code does not duplicate the provided localization, arrival,
+contact or clock checks. It reports action failures and stops the sequence;
+there is no automatic retry or resume.
 No competing velocity publisher is created.
 
 Ctrl+C/SIGTERM cancel while ROS stays alive for up to five seconds of
@@ -165,8 +167,8 @@ All four publishers are reliable/transient-local in `map`: `/hw02/cspace`
 (`OccupancyGrid`, original metadata), `/hw02/roadmap` (`MarkerArray`, samples,
 edges/start/goal), `/hw02/planned_path` (`Path`), `/hw02/planner_status` (`String`).
 Statuses are `planning`, `path_found`, `executing`, `completed`, `no_path_found`,
-`failed`. Late subscribers receive snapshots. Invalid inputs clear path/markers;
-an invalid map displays all-blocked at its last extent, not a planning fallback.
+`failed`. Late subscribers receive snapshots. Invalid initial inputs are logged
+and not stored. After accepting each input, no later update is processed.
 No-path retains the real graph but has an empty path and requests no motion.
 Leave the node alive at least three simulated seconds after no-path.
 
@@ -175,7 +177,9 @@ using world extents, equal aspect and `origin='lower'`. Left=raw map,
 right=inflated obstacles/blue PRM, green start, red goal, orange selected route.
 No-path figures contain no invented route. Default output is ignored
 `build/hw02/planner.png`; `figure_path` can name a submission PNG or be empty to
-disable export. Export failures are explicit `failed` results, never stale success.
+disable export. Export failures are explicit `failed` results with no route execution.
+Figures from older processes are not automatically deleted; check the current
+status/output rather than treating an old PNG as evidence of the latest run.
 
 ```bash
 ros2 run hw02_solution planner_inputs --ros-args \
@@ -198,45 +202,45 @@ are in disconnected regions; no orange route is drawn.
 
 ## Measured results
 
-The following 2026-11-20 records are retained from pre-refactor revision `73c6b41`.
+The following results were verified with the requirements-only version on 2026-11-28.
 All seeds have 2002 nodes, 2000 samples/30 neighbors/20000 draws, one attempt,
 zero retries. Every real run started a public observer before the implementation.
 Planning timings are separate warm-process `perf_counter` measurements of grid
-validation, inflation, PRM and A*/route validation, excluding ROS/graphics/control.
+validation, inflation, PRM and A*, excluding ROS/graphics/control.
 Elapsed execution time includes those overheads and extra stopped-time monitoring.
 They are machine-dependent measurements, not benchmark guarantees.
 
 | Layout | Seed | Nodes | Edges | Draws | Retries | Planning (s) | Path length (m) |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| `wide` | 0 | 2002 | 33374 | 3398 | 0 | 0.5042 | 6.019696 |
-| `wide` | 1 | 2002 | 33470 | 3516 | 0 | 0.4862 | 6.018796 |
-| `wide` | 2 | 2002 | 33554 | 3375 | 0 | 0.5189 | 6.022393 |
-| `mixed` | 0 | 2002 | 33525 | 3674 | 0 | 0.5177 | 6.692012 |
-| `mixed` | 1 | 2002 | 33591 | 3777 | 0 | 0.4723 | 6.681439 |
-| `mixed` | 2 | 2002 | 33496 | 3696 | 0 | 0.4871 | 6.690267 |
-| `blocked` | 0 | 2002 | 33407 | 3054 | 0 | 0.4836 | n/a |
+| `wide` | 0 | 2002 | 33374 | 3398 | 0 | 0.4975 | 6.019696 |
+| `wide` | 1 | 2002 | 33470 | 3516 | 0 | 0.4708 | 6.018796 |
+| `wide` | 2 | 2002 | 33554 | 3375 | 0 | 0.4731 | 6.022393 |
+| `mixed` | 0 | 2002 | 33525 | 3674 | 0 | 0.4745 | 6.692012 |
+| `mixed` | 1 | 2002 | 33591 | 3777 | 0 | 0.4614 | 6.681439 |
+| `mixed` | 2 | 2002 | 33496 | 3696 | 0 | 0.4813 | 6.690267 |
+| `blocked` | 0 | 2002 | 33407 | 3054 | 0 | 0.4455 | n/a |
 
 | Layout | Seed | Commands | Goal error (m) | Elapsed wall (s) | Public observer |
 | --- | --- | --- | --- | --- | --- |
-| `wide` | 0 | 19 | 0.019063 | 87.003 | PASS, stopped, no contact |
-| `wide` | 1 | 20 | 0.018173 | 86.664 | PASS, stopped, no contact |
-| `wide` | 2 | 19 | 0.018615 | 86.539 | PASS, stopped, no contact |
-| `mixed` | 0 | 21 | 0.019086 | 100.057 | PASS, stopped, no contact |
-| `mixed` | 1 | 20 | 0.019054 | 95.180 | PASS, stopped, no contact |
-| `mixed` | 2 | 21 | 0.018816 | 99.968 | PASS, stopped, no contact |
-| `blocked` | 0 | 0 | n/a | 11.308 | PASS, no path/no movement |
+| `wide` | 0 | 19 | 0.015511 | 87.218 | PASS, stopped, no contact |
+| `wide` | 1 | 20 | 0.016903 | 87.851 | PASS, stopped, no contact |
+| `wide` | 2 | 19 | 0.016527 | 87.113 | PASS, stopped, no contact |
+| `mixed` | 0 | 21 | 0.017602 | 101.520 | PASS, stopped, no contact |
+| `mixed` | 1 | 20 | 0.017866 | 96.102 | PASS, stopped, no contact |
+| `mixed` | 2 | 21 | 0.019169 | 99.847 | PASS, stopped, no contact |
+| `blocked` | 0 | 0 | n/a | 12.995 | PASS, no path/no movement |
 
 Public criteria: arrival within 0.10 m, stopped two simulated seconds, fresh
 physics/contact streams and no obstacle contact. Maximum recorded error was
-0.019086 m; extra monitoring confirmed three stopped simulated seconds.
+0.019169 m; extra monitoring confirmed three stopped simulated seconds.
 Blocked stayed exactly at start with zero destinations. Action success alone is
 not used as navigation evidence.
 
 ## Validation and limitations
 
-The supplied 21 infrastructure tests and student suite cover raw map/world,
-geometry, deterministic PRM, shortest paths, late ROS output, figure/stale-result
-handling, sequential execution and cancellation. Fake ROS cases are not physics
+The supplied 21 infrastructure tests and 71 student cases cover raw map/world,
+geometry, deterministic PRM, shortest paths, first-valid inputs, late ROS outputs,
+figures, sequential execution and cancellation. Fake ROS cases are not physics
 evidence. Test commands, after the common setup, using unused domains:
 
 ```bash
@@ -256,49 +260,46 @@ Never run fake publishers in a live simulation domain. Prior geometry validation
 included exhaustive square distances, 6036 rational segment/reversal checks,
 grid-line/corner roundoff and independent shortest-path/physical-clearance
 oracles. Oracles are test-only, not imported application planners.
-Actual SIGINT, pause/resume and invalid-goal injections stopped during waypoint 2,
-without waypoint 3, contact, or automatic continuation.
+Actual SIGINT and pause/resume injections in the current version stopped during
+waypoint 2, without waypoint 3, contact or automatic continuation. These test
+required interruption cancellation and provided-helper failure handling.
 
 Finite PRM failure is not impossibility proof: smaller 1000/15 settings missed
 the solvable mixed room. Increasing only one setting still missed a tested seed;
 2000/30 worked without layout-specific rules. Blocked failure agrees with the
 C-space barrier, not an assumption based on the layout name.
 
-The refactor consolidates duplicate input/error handling, progress logs and
-message creation; removes generic graph checks duplicated by our PRM; and uses
-the provided clock watchdog. It does not reduce radius, replace PRM/A*, hardcode
-routes, minify code or remove required outputs. Exact graph/route and ROS fields
-match the baseline in all nine layout/seed combinations; all three PNGs are
-pixel-identical.
+All nine seeded C-space/graph/route results match the earlier implementation
+exactly, and all three comparison PNGs are pixel-identical. Depth-one status
+snapshots guarantee the latest state, not every short-lived intermediate event.
+All agent-owned validation processes were stopped. Logs are ignored under
+`build/hw02/requirements_only/`.
 
-### Refactor verification, 2026-11-27
+### Requirements-only simplification, 2026-11-28
 
-Python implementation shrank from 870 to 770 lines; code-bearing lines excluding
-comments/docstrings/blanks shrank from 736 to 636. This is consolidation, not
-minification. The report/guide were shortened without dropping the required metrics.
-All 85 student cases and 21 unchanged supplied tests pass.
+The current implementation accepts each first valid static input and plans once.
+It removes map comparison/update logic, automatic replanning, changing-input
+invalidation, stale display/figure deletion, and the unused inverse-grid helper.
+Execution uses only the provided action result instead of duplicating localization,
+initial-alignment and measured-arrival checks. PRM checks every edge; A* does not
+recheck them or support arbitrary externally constructed graphs.
 
-The refactored executable was rerun with fresh worlds/public observers:
+| HW02 requirement | Current implementation |
+| --- | --- |
+| Read map/start/goal; correct origin/indexing/QoS | First valid ROS inputs, `GridMap`, reliable/transient-local |
+| 0.30 m footprint, unknowns, occupied-cell area, boundaries | Unchanged C-space inflation |
+| Full-length edge collision checking | Unchanged check before every accepted PRM edge |
+| Own seeded PRM and Euclidean A* | Unchanged graph/route results; finite draw budget, one attempt |
+| One waypoint at a time; stop on failure | One pending `RobotClient` future, success before next request |
+| Cancel on interruption | Cancel and spin for acknowledgement while ROS remains alive |
+| Required outputs and figures | All four latched topics and correctly oriented saved figures |
+| Blocked no-path and no movement | Empty route, `no_path_found`, node stays alive with zero goals |
 
-| Layout | Seed | Goal error (m) | Waypoint commands | Public check |
-| --- | --- | --- | --- | --- |
-| `wide` | 0 | 0.017886 | 19 | PASS |
-| `wide` | 1 | 0.016498 | 20 | PASS |
-| `wide` | 2 | 0.018590 | 19 | PASS |
-| `mixed` | 0 | 0.019281 | 21 | PASS |
-| `mixed` | 1 | 0.018695 | 20 | PASS |
-| `mixed` | 2 | 0.018540 | 21 | PASS |
-| `blocked` | 0 | n/a | 0 | PASS, no movement |
-
-Every case had fresh contact/pose streams, no contact, and three additional
-stopped simulated seconds. Actual interrupt, paused-clock and invalid-input
-injections again stopped during waypoint 2 without waypoint 3 or automatic resume.
-An isolated real-helper check kept pose fresh while freezing simulation time:
-the helper's clock watchdog stopped motion and propagated failure to our executor.
-This specifically verifies delegation rather than merely testing the removed timer.
-Depth-one status snapshots guarantee the latest state, not delivery of every
-short-lived intermediate status. All agent-owned validation processes were stopped.
-Logs are ignored under `build/hw02/refactor/`.
+Source decreased from 770 to 623 lines (636 to 503 code-bearing lines).
+The focused suite has 71 passing cases; tests of removed extra behaviors were
+replaced by one-shot input/sequencing tests. All 21 provided tests remain unchanged.
+Basic invalid initial input and file/action errors are still reported explicitly;
+removing updates does not mean silently accepting bad initial map data.
 
 RViz startup/subscriptions were verified, not manual GUI rendering. The known
 [first-map shader warning](https://github.com/ros2/rviz/issues/463) is upstream;

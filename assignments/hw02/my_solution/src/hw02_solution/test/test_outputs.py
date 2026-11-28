@@ -45,19 +45,10 @@ def test_complete_message_frames_metadata_and_graph_shape(example):
                for pose in path.poses)
 
 
-def test_no_path_or_invalid_map_cannot_leave_old_visuals(example, tmp_path):
+def test_no_path_has_a_real_roadmap_and_empty_path(example):
     _, space, graph, _, info = example
     _, markers, path = outputs.make_messages(info, space, graph, None, Time())
     assert not path.poses and len(markers.markers) > 1
-    occupancy, markers, path = outputs.make_messages(info, None, None, None, Time())
-    assert occupancy.info == info and set(occupancy.data) == {100}
-    assert len(markers.markers) == 1 and markers.markers[0].action == Marker.DELETEALL
-    assert not path.poses
-    protected = tmp_path / 'notes.txt'
-    protected.write_text('keep this file')
-    with pytest.raises(ValueError, match='.png'):
-        outputs.remove_figure(str(protected))
-    assert protected.read_text() == 'keep this file'
 
 
 def test_saved_figures_use_world_axes_and_never_invent_a_route(example, tmp_path, monkeypatch):
@@ -101,5 +92,3 @@ def test_saved_figures_use_world_axes_and_never_invent_a_route(example, tmp_path
     outputs.save_figure(
         str(tmp_path / 'no_path.png'), raw, space, graph, None, 0, 'no_path_found')
     assert not plotted_paths
-    outputs.remove_figure(str(filename))
-    assert not filename.exists()

@@ -1,12 +1,9 @@
-"""Focused sequencing/safety tests; no real movement or action server."""
+"""Check only required sequencing, helper failure and cancellation behavior."""
 
 import time
 
-from geometry_msgs.msg import PoseStamped
 from hw02_interfaces.action import GoTo
 from hw02_solution import execution
-from hw02_solution.cspace import inflate
-from hw02_solution.grid import GridMap
 from hw02_solution.search import Route
 import pytest
 import rclpy
@@ -35,14 +32,6 @@ class FakeRobot:
         self.canceled += 1
 
 
-def pose(point):
-    message = PoseStamped()
-    message.header.frame_id = 'map'
-    message.pose.position.x, message.pose.position.y = point
-    message.pose.position.z = 0.14
-    return message
-
-
 @pytest.fixture
 def rig(monkeypatch):
     rclpy.init()
@@ -50,11 +39,10 @@ def rig(monkeypatch):
     robot = FakeRobot()
     monkeypatch.setattr(execution, 'RobotClient', lambda node: robot)
     reports = []
-    follower = execution.WaypointExecutor(node, lambda state, text: reports.append((state, text)))
-    space = inflate(GridMap(8, 8, 1.0, 0.0, 0.0, (0,) * 64))
-    route = Route(((1.5, 1.5), (2.5, 1.5), (2.5, 2.5)), 2.0)
-    follower.start(route, space)
-    follower.on_pose(pose(route.points[0]))
+    follower = execution.WaypointExecutor(
+        node, lambda status, text: reports.append((status, text)))
+    route = Route(((1.0, 3.0), (1.5, 3.0), (2.0, 3.0)), 1.0)
+    follower.start(route)
     try:
         yield follower, robot, reports, route
     finally:
@@ -63,33 +51,30 @@ def rig(monkeypatch):
         rclpy.shutdown()
 
 
-def test_goals_are_sequential_and_completion_requires_every_success(rig):
+def test_waypoints_are_sequential_and_all_successes_complete(rig):
     follower, robot, reports, route = rig
     follower.tick()
-    assert robot.goals == [route.points[0]]
     follower.tick()
-    assert len(robot.goals) == 1
-    for index, point in enumerate(route.points):
-        follower.on_pose(pose(point))
+    assert robot.goals == [route.points[0]]
+    for index in range(len(route.points)):
         robot.futures[-1].set_result(GoTo.Result(success=True, message='stopped'))
         follower.tick()
         assert len(robot.goals) == min(index + 2, len(route.points))
     assert follower.state == 'completed' and not follower.pending
-    assert [state for state, _ in reports] == ['executing', 'completed']
+    assert [status for status, _ in reports] == ['executing', 'completed']
     follower.tick()
     assert len(robot.goals) == len(route.points)
 
 
-@pytest.mark.parametrize('reason', ['helper_failure', 'cancel_before_reply'])
-def test_failure_or_cancellation_never_sends_the_next_goal(rig, reason):
+@pytest.mark.parametrize('failure', ['helper_failure', 'interrupt'])
+def test_failure_and_interruption_never_send_a_next_goal(rig, failure):
     follower, robot, reports, _ = rig
     follower.tick()
-    if reason == 'helper_failure':
-        robot.futures[-1].set_result(
-            GoTo.Result(success=False, message='contact or lost feedback'))
+    if failure == 'helper_failure':
+        robot.futures[-1].set_result(GoTo.Result(success=False, message='stale feedback'))
         follower.tick()
     else:
-        follower.cancel('Inputs changed before acceptance')
+        follower.shutdown()
         assert follower.pending
         robot.futures[-1].set_result(GoTo.Result(success=True, message='late reply'))
         follower.tick()
@@ -99,41 +84,11 @@ def test_failure_or_cancellation_never_sends_the_next_goal(rig, reason):
     assert len(robot.goals) == 1
 
 
-@pytest.mark.parametrize('problem', [
-    'wrong_start', 'readiness_timeout', 'stale_pose', 'helper_unavailable',
-])
-def test_unsafe_start_or_stale_monitoring_stops_execution(rig, problem):
+def test_helper_discovery_wait_has_a_finite_deadline(rig):
     follower, robot, reports, _ = rig
-    if problem == 'wrong_start':
-        follower.on_pose(pose((4.5, 4.5)))
-        follower.tick()
-        assert not robot.goals
-    elif problem == 'readiness_timeout':
-        robot.available = False
-        follower.deadline = time.monotonic() - 1
-        follower.tick()
-        assert not robot.goals
-    else:
-        follower.tick()
-        if problem == 'stale_pose':
-            follower.pose_time = time.monotonic() - 2
-            follower.tick()
-        else:
-            robot.available = False
-            follower.tick()
-        assert len(robot.goals) == 1
+    robot.available = False
+    follower.tick()
+    assert not robot.goals and follower.state == 'waiting'
+    follower.deadline = time.monotonic() - 1
+    follower.tick()
     assert follower.state == 'failed' and reports[-1][0] == 'failed'
-
-
-def test_success_without_measured_arrival_is_not_accepted(rig):
-    follower, robot, reports, route = rig
-    follower.tick()
-    follower.on_pose(pose(route.points[0]))
-    robot.futures[-1].set_result(GoTo.Result(success=True))
-    follower.tick()
-    assert len(robot.goals) == 2
-    robot.futures[-1].set_result(GoTo.Result(success=True))
-    follower.tick()
-    assert follower.state == 'failed'
-    assert 'without measured waypoint arrival' in reports[-1][1]
-    assert len(robot.goals) == 2

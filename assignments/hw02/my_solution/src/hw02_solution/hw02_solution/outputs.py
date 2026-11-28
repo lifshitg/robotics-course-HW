@@ -33,13 +33,12 @@ def make_messages(
     info: MapMetaData | None, cspace: GridMap | None, graph: Roadmap | None,
     route: Route | None, stamp: Time,
 ) -> tuple[OccupancyGrid, MarkerArray, Path]:
-    """Build a complete latched snapshot, including explicit stale-result clears."""
+    """Build the three required map-frame visualization messages."""
     header = Header(frame_id='map', stamp=stamp)
     occupancy = OccupancyGrid(header=header)
-    if info is not None:
+    if info is not None and cspace is not None:
         occupancy.info = deepcopy(info)
-        # An invalid map must not leave the last free-space image visible.
-        occupancy.data = list(cspace.data) if cspace else [100] * (info.width * info.height)
+        occupancy.data = list(cspace.data)
     markers = [Marker(header=header, action=Marker.DELETEALL)]
     if graph is not None:
         for marker_id, kind, size, alpha in (
@@ -66,19 +65,6 @@ def make_messages(
     return occupancy, MarkerArray(markers=markers), path
 
 
-def _png_path(filename: str) -> FilePath:
-    output = FilePath(filename)
-    if output.suffix.lower() != '.png':
-        raise ValueError('Figure path must end in .png')
-    return output
-
-
-def remove_figure(filename: str) -> None:
-    """Remove a previous snapshot when its plan becomes invalid."""
-    if filename:
-        _png_path(filename).unlink(missing_ok=True)
-
-
 def save_figure(
     filename: str, raw: GridMap, cspace: GridMap, graph: Roadmap,
     route: Route | None, seed: int, status: str,
@@ -89,7 +75,7 @@ def save_figure(
     import matplotlib.pyplot as plt
     from matplotlib.collections import LineCollection
 
-    output = _png_path(filename)
+    output = FilePath(filename)
     output.parent.mkdir(parents=True, exist_ok=True)
     figure, axes = plt.subplots(1, 2, figsize=(12, 5), sharex=True, sharey=True)
     try:

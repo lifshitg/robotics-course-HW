@@ -1,9 +1,13 @@
 # HW02 solution
 
-Our own configuration-space, PRM, and A* implementation, using the supplied
+One-shot configuration-space, PRM, and A* implementation, using the supplied
 single-destination helper. **Default mode only plans. Movement requires
 `execute:=true`.** See [report.md](report.md) for theory, settings, measured results,
 and limitations.
+
+Receive the first valid static map, start and goal; plan once; optionally execute.
+Later messages are ignored. Start a fresh world and node for another layout/run.
+There is no dynamic-map updating or automatic replanning.
 
 ## Build
 
@@ -90,15 +94,16 @@ Startup-only/read-only parameters:
 | `execute` | false |
 | `figure_path` | `build/hw02/planner.png`; empty disables writing |
 
-One bounded attempt per changed valid input set; no automatic retries. No edge
+One bounded planning attempt per process; no automatic retries. No edge
 length cutoff. Undirected neighbor choices can produce more than 30 neighbors.
 
 All outputs are reliable/transient-local, in `map`:
 `/hw02/cspace` (`OccupancyGrid`), `/hw02/roadmap` (`MarkerArray`),
 `/hw02/planned_path` (`Path`), `/hw02/planner_status` (`String`).
-Late subscribers receive the snapshot. Invalid inputs clear stale path/markers;
-an invalid map displays all-blocked at the last known extent, not a planning fallback.
-File failures are explicit `failed` results; only PNG paths are accepted.
+Late subscribers receive the snapshot. Invalid initial inputs are logged rather
+than used; later messages do not overwrite accepted inputs. Planning/export errors
+publish `failed`; no partial route is executed. Figures are saved once, not
+automatically deleted or maintained across runs.
 
 Open the saved comparisons: [wide](figures/wide_seed0.png),
 [mixed](figures/mixed_seed0.png), [blocked](figures/blocked_seed0.png).
@@ -133,18 +138,19 @@ colcon --log-base assignments/hw02/my_solution/log test-result \
   --test-result-base assignments/hw02/my_solution/build --verbose
 ```
 
-The existing suite covers geometry, seeded graphs, shortest paths, late ROS
-subscribers, stale-output clearing, figures, and sequential/canceled movement.
+The suite covers geometry, seeded graphs, shortest paths, first-valid static
+inputs, late ROS outputs, figures, and sequential/canceled movement.
 The supplied helper handles contact, clock-stall and destination/response
-timeouts; student code checks fresh pose, measured arrival and initial alignment.
-Changed inputs or execution failure cancel and latch failure: restart world/node,
-not automatic continuation. Cancellation has a five-wall-second acknowledgement
+timeouts, localization and measured arrival. Student code only waits for each
+helper result, then advances on success or stops on failure. It does not duplicate
+the helper's checks with its own pose subscriber/arrival watchdog.
+Cancellation has a five-wall-second acknowledgement
 budget; unconfirmed cancellation is an explicit error.
 
-Refactor verification: all 85 student tests and 21 supplied tests pass; real
-public navigation passes for `wide`/`mixed` seeds 0/1/2 and blocked no-path.
-Graph/route/ROS data are unchanged and figures pixel-identical. Implementation
-is 770 lines rather than 870; the shorter guide/report keep all required evidence.
 The [report](report.md) preserves the full seed matrix and verification record.
+Current verification: 71 student cases and 21 supplied tests pass; all required
+`wide`/`mixed` seeds 0/1/2 and blocked no-path pass the public observer. Actual
+interrupt and helper-failure checks stop without a next waypoint.
+Implementation is 623 lines instead of 770, without changing the seeded routes.
 Builds, caches and logs remain ignored. PR #4 is intentionally a review draft;
 names and formal course-submission metadata are deferred. HW01 is untouched.

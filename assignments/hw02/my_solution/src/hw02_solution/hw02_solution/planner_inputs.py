@@ -1,6 +1,5 @@
-"""Receive a map, plan PRM/A*, publish results and optionally execute waypoints."""
+"""Receive the static HW02 inputs, plan once, and optionally execute the route."""
 
-from copy import deepcopy
 import math
 import signal
 import time
@@ -20,7 +19,7 @@ from visualization_msgs.msg import MarkerArray
 from . import outputs
 from . import roadmap as prm
 from . import search
-from .cspace import inflate, point_is_free
+from .cspace import inflate
 from .execution import WaypointExecutor
 from .grid import GridMap
 
@@ -29,34 +28,26 @@ INPUT_QOS = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
 
 
 def read_grid(message: OccupancyGrid) -> GridMap:
-    """Validate the supplied planar map without changing its raw occupancy."""
-    origin, info = message.info.origin, message.info
-    q = origin.orientation
-    values = (origin.position.z, q.x, q.y, q.z, q.w)
+    """Read the supplied axis-aligned map and validate its grid data."""
     if message.header.frame_id != 'map':
         raise ValueError('Map frame must be map')
-    if not all(math.isfinite(v) for v in values):
-        raise ValueError('Map origin pose must be finite')
-    if any(abs(v) > 1e-6 for v in values[:-1]) or not math.isclose(abs(q.w), 1, abs_tol=1e-6):
-        raise ValueError('Only a planar map with identity origin rotation is supported')
-    return GridMap(info.width, info.height, info.resolution, origin.position.x,
-                   origin.position.y, tuple(message.data))
+    info = message.info
+    return GridMap(info.width, info.height, info.resolution, info.origin.position.x,
+                   info.origin.position.y, tuple(message.data))
 
 
 def read_target(message: PoseStamped) -> tuple[float, float]:
-    """Read a finite map-frame target; heading is handled by the movement helper."""
+    """Read a finite two-dimensional target in map coordinates."""
     point = message.pose.position
     if message.header.frame_id != 'map':
         raise ValueError('Target frame must be map')
-    if not all(math.isfinite(v) for v in (point.x, point.y, point.z)):
-        raise ValueError('Target coordinates must be finite')
-    if abs(point.z) > 1e-6:
-        raise ValueError('Target z must be zero')
+    if not all(math.isfinite(v) for v in (point.x, point.y, point.z)) or abs(point.z) > 1e-6:
+        raise ValueError('Target must have finite coordinates and z=0')
     return point.x, point.y
 
 
 class PlannerInputs(Node):
-    """Cache one plan per input set; movement remains startup-only opt-in."""
+    """Use the first valid map/start/goal for one planning and execution attempt."""
 
     def __init__(self, parameter_overrides: list[Parameter] | None = None) -> None:
         super().__init__('planner_inputs', parameter_overrides=parameter_overrides)
@@ -69,145 +60,97 @@ class PlannerInputs(Node):
         self.prm_settings = {name: values[name].integer_value
                              for name in ('seed', 'samples', 'neighbors', 'max_draws')}
         self.figure_path = values['figure_path'].string_value
-        execute = values['execute'].bool_value
         self.grid: GridMap | None = None
-        self.cspace: GridMap | None = None
         self.map_info: MapMetaData | None = None
+        self.cspace: GridMap | None = None
         self.roadmap: prm.Roadmap | None = None
         self.path: search.Route | None = None
         self.targets: dict[str, tuple[float, float]] = {}
-        self.ready = False
+        self.planned = False
         self.status = 'planning'
-        self.publishers_by_output = [
+        self.output_publishers = [
             self.create_publisher(kind, topic, INPUT_QOS)
             for kind, topic in ((OccupancyGrid, '/hw02/cspace'), (MarkerArray, '/hw02/roadmap'),
                                 (Path, '/hw02/planned_path'), (String, '/hw02/planner_status'))]
-        self.motion = WaypointExecutor(self, self.on_motion_status) if execute else None
-        self.publish_outputs('planning')
+        self.motion = (WaypointExecutor(self, self.report)
+                       if values['execute'].bool_value else None)
+        self.report('planning', 'Waiting for map, start and goal.')
         for kind, name, topic in ((OccupancyGrid, 'map', '/map'),
                                   (PoseStamped, 'start', '/hw02/start'),
                                   (PoseStamped, 'goal', '/hw02/goal')):
             self.create_subscription(kind, topic,
                                      lambda msg, key=name: self.on_input(key, msg), INPUT_QOS)
-        self.get_logger().info(f'Waiting for map/start/goal; execute={execute}.')
 
-    def clear_plan(self) -> None:
-        """Invalidate cached results and cancel an existing mission."""
-        self.ready = False
-        self.roadmap = self.path = None
-        if self.motion is not None:
-            self.motion.cancel('Planning inputs changed; restart simulation and node')
-
-    def on_motion_status(self, status: str, message: str) -> None:
-        """Publish execution progress without re-rendering the entire roadmap."""
-        if status == 'failed':
-            self.clear_plan()
-            self.get_logger().error(message)
-            self.publish_outputs(status)
-        else:
-            self.status = status
-            self.publishers_by_output[-1].publish(String(data=status))
-            self.get_logger().info(message)
-
-    def publish_outputs(self, status: str) -> None:
-        """Publish a complete snapshot; errors cannot leave a stale selected path."""
+    def report(self, status: str, message: str) -> None:
+        """Publish status and make failures visible in the terminal."""
         self.status = status
-        if status in ('planning', 'failed'):
-            try:
-                outputs.remove_figure(self.figure_path)
-            except (OSError, ValueError) as error:
-                self.get_logger().error(f'Cannot clear previous figure: {error}')
-                self.status, self.path = 'failed', None
+        self.output_publishers[-1].publish(String(data=status))
+        logger = self.get_logger()
+        if status == 'failed':
+            logger.error(message)
+        elif status == 'no_path_found':
+            logger.warning(message)
+        else:
+            logger.info(message)
+
+    def publish_outputs(self) -> None:
+        """Publish map, graph and path once; they are visualization, not commands."""
         messages = outputs.make_messages(self.map_info, self.cspace, self.roadmap, self.path,
                                          self.get_clock().now().to_msg())
-        for publisher, message in zip(
-            self.publishers_by_output, (*messages, String(data=self.status)),
-        ):
+        for publisher, message in zip(self.output_publishers, messages):
             publisher.publish(message)
 
     def on_input(self, name: str, message: OccupancyGrid | PoseStamped) -> None:
-        """Validate changed inputs through one invalidation and error path."""
+        """Accept each static input once and ignore all subsequent publications."""
+        if self.planned or (name == 'map' and self.grid is not None) or name in self.targets:
+            return
         try:
             if isinstance(message, OccupancyGrid):
-                grid = read_grid(message)
-                changed, info_changed = grid != self.grid, message.info != self.map_info
-                self.grid, self.map_info = grid, deepcopy(message.info)
-                if not changed:
-                    if info_changed:
-                        self.publish_outputs(self.status)
-                    return
-                self.cspace = None
-                self.clear_plan()
-                self.cspace = inflate(grid)
+                self.grid, self.map_info = read_grid(message), message.info
             else:
-                target = read_target(message)
-                if self.targets.get(name) == target:
-                    return
-                self.targets[name] = target
-                self.clear_plan()
+                self.targets[name] = read_target(message)
         except ValueError as error:
-            if name == 'map':
-                self.grid = self.cspace = None
-            else:
-                self.targets.pop(name, None)
-            self.clear_plan()
-            self.get_logger().error(f'Rejected {name}: {error}')
-            self.publish_outputs('failed')
+            self.report('failed', f'Rejected {name}: {error}')
             return
-        self.check_ready()
+        if self.grid is not None and len(self.targets) == 2:
+            self.plan()
 
-    def check_ready(self) -> None:
-        """Validate inputs and run one bounded planning attempt, including no-path."""
-        if self.ready or (self.motion is not None and self.motion.state == 'failed'):
-            return
-        if self.grid is None or self.cspace is None or len(self.targets) != 2:
-            self.publish_outputs('failed' if self.status == 'failed' else 'planning')
-            return
-        stage, started = 'Inputs not ready', time.perf_counter()
+    def plan(self) -> None:
+        """Build C-space, PRM and A* once, then publish and optionally execute."""
+        if self.grid is None:
+            raise RuntimeError('Planning requires the supplied map')
+        self.planned = True
+        self.report('planning', 'Building configuration space and PRM/A*.')
+        started = time.perf_counter()
         try:
-            for point in self.targets.values():
-                self.cspace.world_to_grid(*point)
-            for name, point in self.targets.items():
-                if not point_is_free(self.cspace, point):
-                    raise ValueError(f'{name} touches a configuration-space obstacle')
-            self.ready = True
-            self.publish_outputs('planning')
-            if self.status == 'failed':
-                return
-            stage = 'Roadmap construction failed'
+            self.cspace = inflate(self.grid)
             self.roadmap = prm.build_prm(
                 self.cspace, self.targets['start'], self.targets['goal'], **self.prm_settings)
-            stage = 'Route planning failed'
-            self.path = search.plan_route(self.cspace, self.roadmap)
+            self.path = search.plan_route(self.roadmap)
             status = 'path_found' if self.path else 'no_path_found'
             self.get_logger().info(
-                f'Plan: seed={self.prm_settings["seed"]}; {len(self.roadmap.points)} nodes, '
-                f'{self.roadmap.edge_count} edges; {time.perf_counter() - started:.3f} s.')
-            if self.path:
-                self.get_logger().info(
-                    f'Path found: {len(self.path.points)} waypoints; '
-                    f'length={self.path.length:.3f} m.')
-            else:
-                self.get_logger().warning(
-                    'No roadmap path found in this bounded graph. No motion.')
-            stage = 'Figure export failed'
+                f'Plan: {len(self.roadmap.points)} nodes, {self.roadmap.edge_count} edges; '
+                f'{time.perf_counter() - started:.3f} s.')
             if self.figure_path:
                 filename = outputs.save_figure(
                     self.figure_path, self.grid, self.cspace, self.roadmap, self.path,
                     self.prm_settings['seed'], status)
                 self.get_logger().info(f'Figure saved: {filename}')
-            self.publish_outputs(status)
+            self.publish_outputs()
+            message = (f'Path found: {len(self.path.points)} waypoints; '
+                       f'length={self.path.length:.3f} m.' if self.path
+                       else 'No roadmap path found within the sampling budget. No motion.')
+            self.report(status, message)
             if self.motion is not None and self.path is not None:
-                stage = 'Cannot start execution'
-                self.motion.start(self.path, self.cspace)
+                self.motion.start(self.path)
         except (ValueError, OSError) as error:
             self.path = None
-            self.get_logger().error(f'{stage}: {error}')
-            self.publish_outputs('failed')
+            self.publish_outputs()
+            self.report('failed', f'Planning failed: {error}')
 
 
 def main(args: list[str] | None = None) -> None:
-    """Keep ROS alive during cancellation before destroying the node."""
+    """Cancel pending movement while ROS is still alive, then shut down."""
     def interrupt(_signum: int, _frame: object) -> None:
         raise KeyboardInterrupt
 
@@ -229,8 +172,7 @@ def main(args: list[str] | None = None) -> None:
                 while rclpy.ok() and node.motion.pending and time.monotonic() < deadline:
                     rclpy.spin_once(node, timeout_sec=0.05)
                 if node.motion.pending:
-                    node.get_logger().error('Cancellation not confirmed; stop/restart simulation')
-                    raise RuntimeError('Movement cancellation was not confirmed')
+                    raise RuntimeError('Cancellation not confirmed; stop/restart the simulation')
         finally:
             node.destroy_node()
             if rclpy.ok():

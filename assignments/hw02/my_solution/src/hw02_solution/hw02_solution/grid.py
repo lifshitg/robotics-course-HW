@@ -37,10 +37,3 @@ class GridMap:
         # Division can round an already bounds-checked point up to width/height.
         return (min(self.height - 1, math.floor((y - self.origin_y) / self.resolution)),
                 min(self.width - 1, math.floor((x - self.origin_x) / self.resolution)))
-
-    def grid_to_world(self, row: int, column: int) -> tuple[float, float]:
-        """Return the world coordinates of a cell's center."""
-        if not (0 <= row < self.height and 0 <= column < self.width):
-            raise ValueError(f'Cell ({row}, {column}) is outside the map')
-        return (self.origin_x + (column + 0.5) * self.resolution,
-                self.origin_y + (row + 0.5) * self.resolution)
