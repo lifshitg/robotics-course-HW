@@ -11,7 +11,7 @@ import pytest
 from hw02_planner.astar import astar
 from hw02_planner.cspace import build_configuration_space
 from hw02_planner.grid import GridMap
-from hw02_planner.planner import plan
+from hw02_planner.planner import plan, shortcut_path
 from hw02_planner.prm import Roadmap, edge_is_free
 
 RES = 0.025
@@ -117,6 +117,29 @@ def test_astar_returns_none_when_goal_is_disconnected():
     assert astar(roadmap, 0, 1) is None
 
 
+# ---- shortcutting ------------------------------------------------------------
+
+def test_straight_free_path_collapses_to_start_and_goal():
+    cspace = build_configuration_space(empty_room(), robot_radius=0.30)
+    points = [(0.5, 0.5), (0.8, 0.8), (1.1, 1.1), (1.5, 1.5)]
+    assert shortcut_path(cspace, points) == [(0.5, 0.5), (1.5, 1.5)]
+
+
+def test_shortcut_keeps_the_corner_around_a_wall():
+    grid = empty_room(width_m=3.0, height_m=3.0)
+    grid.occupied[:80, 60] = True                    # wall at x = 1.5 from the floor up to y = 2.0
+    cspace = build_configuration_space(grid, robot_radius=0.30)
+    # Go up the left side, over the top of the wall, and down the right side.
+    points = [(0.6, 0.6), (0.6, 1.5), (1.0, 2.5), (1.5, 2.55), (2.0, 2.5), (2.4, 1.5), (2.4, 0.6)]
+    route = shortcut_path(cspace, points)
+    assert route[0] == points[0] and route[-1] == points[-1]
+    assert len(route) < len(points)
+    assert not edge_is_free(cspace, points[0], points[-1])   # the direct line is blocked...
+    assert len(route) > 2                                   # ...so a corner point must survive
+    for a, b in zip(route, route[1:]):
+        assert edge_is_free(cspace, a, b)
+
+
 # ---- whole pipeline on the real rooms -------------------------------------
 
 def supplied_room(layout):
@@ -128,8 +151,10 @@ def supplied_room(layout):
 def test_solvable_rooms_get_a_collision_free_path(layout):
     result = plan(supplied_room(layout), (1.0, 3.0), (7.0, 3.0), seed=0)
     assert result.found
-    for a, b in zip(result.waypoints, result.waypoints[1:]):
-        assert edge_is_free(result.cspace, a, b)
+    for path in (result.waypoints, result.route):
+        for a, b in zip(path, path[1:]):
+            assert edge_is_free(result.cspace, a, b)
+    assert len(result.route) < len(result.waypoints)
 
 
 def test_blocked_room_reports_no_path():

@@ -89,11 +89,30 @@ shortest path **in the roadmap**. It is not the shortest path in the continuous
 room: it can only use the sampled nodes, which is why the routes zig-zag slightly
 and their lengths differ between seeds.
 
+### Shortcutting the A* path before driving
+
+Roadmap nodes are only about 0.3 m apart, so the raw A* path has 16–24 points. The
+helper stops and turns in place at every point, so driving the raw path means many
+short stop-and-go legs. After A* finds the path, `shortcut_path` (`planner.py`)
+removes points the robot can drive straight past. From the current point it jumps
+to the **farthest** later path point whose straight segment passes the **same
+full-length edge check** as the roadmap edges, then repeats from there.
+
+* Every leg of the driven route is therefore collision-free in configuration
+  space, exactly like a roadmap edge. Adjacent path points are roadmap edges, so
+  the procedure always reaches the goal.
+* This is post-processing only. The PRM and A* are unchanged, and the route uses
+  only points A* chose. The route can only be shorter than the A* path (triangle
+  inequality).
+* It is on by default; `-p shortcut:=false` drives every A* point instead.
+* The figures show both: the A* path (thin dashed orange) and the driven route
+  (thick red). `/hw02/planned_path` carries the driven route.
+
 ## 4. Execution and failure handling
 
 * The node waits for `/map`, `/hw02/start` and `/hw02/goal` (reliable,
   transient-local), then plans once. `use_sim_time` is enabled inside the node.
-* Waypoints are the A* nodes after the start. A 10 Hz timer runs a small state
+* Waypoints are the points of the shortened route after the start. A 10 Hz timer runs a small state
   machine: send waypoint *i* with `go_to`, keep spinning until its future is done,
   then continue on success or stop the whole sequence on failure (status `failed`).
   Nothing ever blocks inside a callback.
@@ -139,23 +158,25 @@ tests passed (9 geometry, 12 motion helper).
 
 ## 6. Results
 
-All runs used k = 12, maximum edge 1.5 m and the 1000 → 2000 → 5000 schedule.
+All runs used k = 12, maximum edge 1.5 m, the 1000 → 2000 → 5000 schedule and
+shortcutting (the default). Every run was on a fresh world in a private ROS domain.
 
-| Layout | Seed | Attempts (samples) | Retries | Nodes | Edges | Planning time | Path length | Waypoints | Execution | Observer |
+| Layout | Seed | Attempts (samples) | Retries | Nodes | Edges | Planning time | A* path | Driven route | Execution | Observer |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| `wide` | 0 | 1000 | 0 | 579 | 4024 | 0.07 s | 7.48 m | 19 | completed, 90 s | PASS (1.9 cm) |
-| `wide` | 1 | 1000 | 0 | 585 | 4029 | 0.08 s | 6.16 m | 17 | completed, 78 s | PASS (1.9 cm) |
-| `wide` | 2 | 1000 | 0 | 621 | 4254 | 0.08 s | 6.07 m | 15 | completed, 71 s | PASS (1.9 cm) |
-| `mixed` | 0 | 1000 → 2000 | 1 | 1115 | 7656 | 0.20 s | 6.81 m | 23 | completed, 100 s | PASS (1.9 cm) |
-| `mixed` | 1 | 1000 | 0 | 535 | 3749 | 0.07 s | 6.89 m | 16 | completed, 80 s | PASS (1.9 cm) |
-| `mixed` | 2 | 1000 → 2000 | 1 | 1124 | 7771 | 0.22 s | 6.83 m | 22 | completed, 98 s | PASS (1.9 cm) |
-| `blocked` | 0 | 1000 → 2000 → 5000 | 2 | 3409 | 23171 | 0.65 s | — | 0 | not started | PASS (no path, no movement) |
+| `wide` | 0 | 1000 | 0 | 579 | 4024 | 0.08 s | 20 pts, 7.48 m | **2 pts**, 6.00 m | completed, 32 s | PASS (1.9 cm) |
+| `wide` | 1 | 1000 | 0 | 585 | 4029 | 0.08 s | 18 pts, 6.16 m | **2 pts**, 6.00 m | completed, 32 s | PASS (1.8 cm) |
+| `wide` | 2 | 1000 | 0 | 621 | 4254 | 0.08 s | 16 pts, 6.07 m | **2 pts**, 6.00 m | completed, 32 s | PASS (1.8 cm) |
+| `mixed` | 0 | 1000 → 2000 | 1 | 1115 | 7656 | 0.23 s | 24 pts, 6.81 m | **6 pts**, 6.69 m | completed, 49 s | PASS (1.8 cm) |
+| `mixed` | 1 | 1000 | 0 | 535 | 3749 | 0.12 s | 17 pts, 6.89 m | **6 pts**, 6.82 m | completed, 122 s* | PASS (1.7 cm) |
+| `mixed` | 2 | 1000 → 2000 | 1 | 1124 | 7771 | 0.50 s | 23 pts, 6.83 m | **7 pts**, 6.67 m | completed, 55 s | PASS (1.8 cm) |
+| `blocked` | 0 | 1000 → 2000 → 5000 | 2 | 3409 | 23171 | 0.98 s | — | — | not started | PASS (no path, no movement) |
 
 * **Nodes / edges** are for the last attempt; nodes include start and goal (a
   draw of 1000 samples keeps the 53–66 % that are free).
 * **Planning time** is wall-clock time for all attempts (sampling, edge checks
-  and A*), not counting figure saving.
-* **Waypoints** are the `go_to` requests sent (path nodes minus the start).
+  and A*), not counting figure saving. It varied with machine load between runs.
+* **A\* path / driven route**: points include the start, so the robot receives
+  (points − 1) `go_to` requests. The route length is the length actually driven.
 * **Execution** is wall time from the first `go_to` to `completed`
   (Gazebo real-time factor 1).
 * **Observer** is the independent `check_navigation` verdict: arrival within
@@ -163,26 +184,43 @@ All runs used k = 12, maximum edge 1.5 m and the 1000 → 2000 → 5000 schedule
   wall/pillar contact. For `blocked` it means `no_path_found` was published and
   the robot stayed within 0.03 m of the start.
 
+**Effect of shortcutting.** In `wide` the straight line from start to goal passes
+through the middle gaps, so the robot drives one 6 m leg instead of 15–19 short
+ones. In `mixed` the route keeps 5–6 legs, because it must bend to go up through
+the x = 3 gap and down through the x = 5 gap; the long legs thread the narrow
+corridors without contact. Execution time dropped from 71–90 s to 32 s in `wide`,
+and from 80–100 s to 49–55 s in `mixed` (seeds 0 and 2; earlier runs that drove
+every A* point).
+
+\* In `mixed` seed 1, the first leg (1.75 m) took 83 s against about 11 s
+expected; the other legs took normal times (6–13 s). Replaying the helper's
+steering law on that leg gives 11 s, and the similar first legs of seeds 0 and 2
+were normal. The slowdown therefore came from the simulation, not the route; its
+cause was not identified. The run still passed the observer.
+
 `wide` always succeeds with 1000 samples. `mixed` needed a retry for seeds 0 and 2
 because 1000 samples did not produce an edge through one of the narrow gaps.
-`wide` seed 0 took a longer route (7.48 m) through the bottom gaps (y ≈ 1.2),
-because its roadmap had no connected route through the middle gaps near y = 3,
-which the other seeds used. A* is optimal only within the roadmap it is given.
+`wide` seed 0's A* path went through the bottom gaps (y ≈ 1.2, 7.48 m) because its
+roadmap had no connected route through the middle gaps near y = 3. A* is optimal
+only within the roadmap it is given. Shortcutting still found the direct line,
+because the start and goal points are on its path and the straight segment between
+them is free.
 
-**A note on one failed attempt.** The first `mixed` seed 2 run failed at waypoint 3
-with an empty helper message, and a repeat failed at waypoint 2 with "Goal rejected".
+**A note on interference.** In an earlier batch, one `mixed` seed 2 run failed at a
+waypoint with an empty helper message, and a repeat failed with "Goal rejected".
 Gazebo's log showed *"Found additional publishers on /clock"*: another simulation
 was running on the same machine in the default ROS domain, so two `go_to` action
 servers were answering. The node handled this as required. It stopped the
-sequence, published `failed`, and sent no more goals. Repeating the run with its own
-`ROS_DOMAIN_ID` and `GZ_PARTITION` (as the setup guide recommends on shared
-machines) gave the result in the table, with an identical plan.
+sequence, published `failed`, and sent no more goals. Since then every run uses
+its own `ROS_DOMAIN_ID` and `GZ_PARTITION`, as the setup guide recommends on
+shared machines.
 
 ### Figures
 
 Each figure shows physical obstacles (black), the extra area closed by the robot
-radius (grey), roadmap nodes and accepted edges (blue), start, goal and the A*
-path (orange). Figures for seeds 1 and 2 are in [`figures/`](figures/).
+radius (grey), roadmap nodes and accepted edges (blue), start (green), goal (gold),
+the A* path (thin dashed orange) and the driven route (thick red). Figures for
+seeds 1 and 2 are in [`figures/`](figures/).
 
 ![wide, seed 0](figures/wide_seed0_plan.png)
 
@@ -212,7 +250,7 @@ with that, but the proof comes from configuration space, not from the PRM.
 
 ## 8. Tests
 
-`hw02_planner/test/test_planning.py` (14 tests, all pass) covers:
+`hw02_planner/test/test_planning.py` (16 tests, all pass) covers:
 
 * world ↔ cell conversion (row = Y, column = X) and points outside the map;
 * inflation of a single cell to the planning radius, unknown cells as obstacles,
@@ -220,8 +258,11 @@ with that, but the proof comes from configuration space, not from the PRM.
 * full-edge checking: an edge with free endpoints but an obstacle in the middle is
   rejected, edges leaving the map are rejected, open-space edges are accepted;
 * A* picks the shorter of two routes and returns `None` for a disconnected goal;
-* on the supplied rooms: `wide` and `mixed` get paths whose every edge passes the
-  check, `blocked` reports no path, and the same seed gives the same path.
+* shortcutting: a straight free path collapses to start and goal, and a path
+  around a wall keeps its corner point instead of cutting through the wall;
+* on the supplied rooms: `wide` and `mixed` get A* paths and shortened routes whose
+  every leg passes the check (the route has fewer points), `blocked` reports no
+  path, and the same seed gives the same path.
 
 ```bash
 PYTHONPATH=assignments/hw02/my_solution/hw02_planner:$PYTHONPATH python -m pytest -q assignments/hw02/my_solution/hw02_planner/test

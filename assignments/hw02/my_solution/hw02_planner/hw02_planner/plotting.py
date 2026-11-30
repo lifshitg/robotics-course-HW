@@ -35,17 +35,20 @@ def save_plan_figure(filename, raw, result, start, goal, title):
 
     if result.found:
         path = np.array(result.waypoints)
-        axes.plot(path[:, 0], path[:, 1], '-o', color='tab:orange', linewidth=2.5,
-                  markersize=4, label=f'A* path ({result.length:.2f} m)')
+        axes.plot(path[:, 0], path[:, 1], '--o', color='tab:orange', linewidth=1.2,
+                  markersize=3, label=f'A* path ({len(path)} points, {result.length:.2f} m)')
+        route = np.array(result.route)
+        axes.plot(route[:, 0], route[:, 1], '-o', color='tab:red', linewidth=2.8,
+                  markersize=7, label=f'driven route ({len(route)} points, {result.route_length:.2f} m)')
     else:
         axes.text(0.5, 0.02, 'no path found: ' + result.problem, transform=axes.transAxes,
                   ha='center', color='tab:red', fontsize=11,
                   bbox=dict(facecolor='white', edgecolor='tab:red'))
 
     axes.plot(*start, 'o', color='tab:green', markersize=10, label='start')
-    axes.plot(*goal, '*', color='tab:red', markersize=15, label='goal')
+    axes.plot(*goal, '*', color='gold', markeredgecolor='black', markersize=17, label='goal')
     axes.set_title(title)
-    axes.legend(loc='upper center', bbox_to_anchor=(0.5, -0.08), ncol=4, fontsize=8)
+    axes.legend(loc='upper center', bbox_to_anchor=(0.5, -0.08), ncol=3, fontsize=8)
     figure.tight_layout()
     figure.savefig(filename, dpi=150)
     plt.close(figure)

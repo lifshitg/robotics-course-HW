@@ -42,6 +42,11 @@ If anything else may be running a simulation on this machine (another homework,
 another session), first run `export ROS_DOMAIN_ID=57 GZ_PARTITION=hw02_$USER` in
 all three terminals. Otherwise two `go_to` servers can answer and goals fail at random.
 
+By default the A* path is shortened before driving (`shortcut_path` in
+`planner.py`): waypoints are skipped whenever the straight line between them passes
+the same edge check as the roadmap. Add `-p shortcut:=false` to drive every A*
+waypoint instead.
+
 Restart the simulation for every layout/seed. With `figure_dir` set, the node saves
 `<run>_seed<N>_plan.png`, `<run>_seed<N>_cspace.png` and `<run>_seed<N>_summary.json`.
 

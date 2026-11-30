@@ -9,17 +9,21 @@
   ],
   "neighbours_per_node": 12,
   "max_edge_length_m": 1.5,
+  "shortcut": true,
   "attempts": [
     {
       "samples_drawn": 1000,
       "nodes": 621,
       "edges": 4254,
-      "seconds": 0.07738208305090666,
+      "seconds": 0.08156391698867083,
       "found_path": true
     }
   ],
-  "planning_seconds": 0.077,
+  "planning_seconds": 0.082,
   "path_length_m": 6.065,
-  "waypoints": 16,
-  "waypoints_reached": 15
+  "route_length_m": 6.0,
+  "astar_points": 16,
+  "route_points": 2,
+  "goals_sent": 1,
+  "goals_reached": 1
 }

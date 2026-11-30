@@ -34,6 +34,8 @@ class PlannerNode(Node):
         self.seed = self.declare_parameter('seed', 0).value
         self.figure_dir = self.declare_parameter('figure_dir', '').value
         self.run_name = self.declare_parameter('run_name', 'run').value
+        # true: drive the shortened route (few long legs); false: every A* waypoint.
+        self.shortcut = self.declare_parameter('shortcut', True).value
 
         # Inputs (latched topics, so late subscription still receives them).
         self.map_msg = self.start_msg = self.goal_msg = None
@@ -80,9 +82,9 @@ class PlannerNode(Node):
         goal = (self.goal_msg.pose.position.x, self.goal_msg.pose.position.y)
         self.get_logger().info(
             f'Planning {start} -> {goal}, seed={self.seed}, samples={SAMPLE_SCHEDULE}, '
-            f'k={NEIGHBOURS_PER_NODE}, max edge={MAX_EDGE_LENGTH} m')
+            f'k={NEIGHBOURS_PER_NODE}, max edge={MAX_EDGE_LENGTH} m, shortcut={self.shortcut}')
 
-        self.result = plan(raw, start, goal, seed=self.seed)
+        self.result = plan(raw, start, goal, seed=self.seed, shortcut=self.shortcut)
         for number, attempt in enumerate(self.result.attempts, 1):
             self.get_logger().info(
                 f'  attempt {number}: {attempt.samples_drawn} samples -> {attempt.nodes} nodes, '
@@ -101,11 +103,12 @@ class PlannerNode(Node):
             self.save_summary('no_path_found')
             return
 
-        self.get_logger().info(f'Path found: {len(self.result.waypoints)} points, '
-                               f'{self.result.length:.2f} m')
-        self.publish_path(self.result.waypoints)
+        self.get_logger().info(f'Path found: A* {len(self.result.waypoints)} points, '
+                               f'{self.result.length:.2f} m -> route {len(self.result.route)} points, '
+                               f'{self.result.route_length:.2f} m')
+        self.publish_path(self.result.route)
         self.set_status('path_found')
-        self.waypoints = self.result.waypoints[1:]   # the robot is already at the start
+        self.waypoints = self.result.route[1:]       # the robot is already at the start
         self.state = 'executing'
         self.set_status('executing')
 
@@ -216,12 +219,15 @@ class PlannerNode(Node):
         summary = {
             'run': self.run_name, 'seed': self.seed, 'outcome': outcome,
             'sample_schedule': list(SAMPLE_SCHEDULE), 'neighbours_per_node': NEIGHBOURS_PER_NODE,
-            'max_edge_length_m': MAX_EDGE_LENGTH,
+            'max_edge_length_m': MAX_EDGE_LENGTH, 'shortcut': self.shortcut,
             'attempts': [vars(a) for a in result.attempts],
             'planning_seconds': round(result.total_seconds, 3),
             'path_length_m': round(result.length, 3) if result.found else None,
-            'waypoints': len(result.waypoints) if result.found else 0,
-            'waypoints_reached': self.next_index,
+            'route_length_m': round(result.route_length, 3) if result.found else None,
+            'astar_points': len(result.waypoints) if result.found else 0,
+            'route_points': len(result.route) if result.found else 0,
+            'goals_sent': len(self.waypoints),
+            'goals_reached': self.next_index,
         }
         Path(f'{prefix}_summary.json').write_text(json.dumps(summary, indent=2))
 

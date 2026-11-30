@@ -1,6 +1,7 @@
 """The whole planning pipeline, with no ROS in it (so it is easy to test).
 
     raw map -> configuration space -> PRM -> A*  (retry with more samples)
+            -> shortcut (fewer, longer straight legs for the robot to drive)
 
 Retry policy: try each sample count in SAMPLE_SCHEDULE in turn, each time with a
 fresh roadmap from a random generator seeded with (seed, attempt number). Stop at
@@ -15,7 +16,7 @@ import numpy as np
 
 from .astar import astar, path_length
 from .cspace import build_configuration_space
-from .prm import GOAL, START, build_roadmap
+from .prm import GOAL, START, build_roadmap, edge_is_free
 
 SAMPLE_SCHEDULE = (1000, 2000, 5000)
 NEIGHBOURS_PER_NODE = 12
@@ -35,7 +36,8 @@ class Attempt:
 class PlanResult:
     cspace: object
     roadmap: object = None              # roadmap of the last attempt
-    waypoints: list = None              # [(x, y), ...] start ... goal, or None
+    waypoints: list = None              # A* path on the roadmap: [(x, y), ...] start ... goal
+    route: list = None                  # what the robot drives (shortcut of `waypoints`)
     attempts: list = field(default_factory=list)
     problem: str = ''                   # explanation when there is no path
 
@@ -48,12 +50,38 @@ class PlanResult:
         return path_length(self.waypoints) if self.found else float('nan')
 
     @property
+    def route_length(self):
+        return path_length(self.route) if self.found else float('nan')
+
+    @property
     def total_seconds(self):
         return sum(a.seconds for a in self.attempts)
 
 
+def shortcut_path(cspace, points):
+    """Remove waypoints the robot can drive straight past.
+
+    From the current point, jump to the FARTHEST later point that can be reached
+    by a straight line passing the same full-length edge check as the roadmap.
+    Neighbouring points are roadmap edges and always pass, so this always reaches
+    the goal, and every leg of the result is collision-free.
+    """
+    route = [points[0]]
+    current = 0
+    while current < len(points) - 1:
+        farthest = current + 1
+        for later in range(len(points) - 1, current + 1, -1):
+            if edge_is_free(cspace, points[current], points[later]):
+                farthest = later
+                break
+        route.append(points[farthest])
+        current = farthest
+    return route
+
+
 def plan(raw_map, start, goal, seed=0, sample_schedule=SAMPLE_SCHEDULE,
-         neighbours_per_node=NEIGHBOURS_PER_NODE, max_edge_length=MAX_EDGE_LENGTH):
+         neighbours_per_node=NEIGHBOURS_PER_NODE, max_edge_length=MAX_EDGE_LENGTH,
+         shortcut=True):
     cspace = build_configuration_space(raw_map)
     result = PlanResult(cspace=cspace)
 
@@ -76,6 +104,8 @@ def plan(raw_map, start, goal, seed=0, sample_schedule=SAMPLE_SCHEDULE,
                                        found_path=node_path is not None))
         if node_path is not None:
             result.waypoints = [tuple(map(float, roadmap.nodes[n])) for n in node_path]
+            result.route = (shortcut_path(cspace, result.waypoints) if shortcut
+                            else list(result.waypoints))
             return result
 
     result.problem = (f'no roadmap path after {len(sample_schedule)} attempts '

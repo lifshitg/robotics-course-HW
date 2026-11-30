@@ -9,31 +9,35 @@
   ],
   "neighbours_per_node": 12,
   "max_edge_length_m": 1.5,
+  "shortcut": true,
   "attempts": [
     {
       "samples_drawn": 1000,
       "nodes": 660,
       "edges": 4572,
-      "seconds": 0.08204374997876585,
+      "seconds": 0.09383395899203606,
       "found_path": false
     },
     {
       "samples_drawn": 2000,
       "nodes": 1363,
       "edges": 9379,
-      "seconds": 0.16413262498099357,
+      "seconds": 0.18251779199636076,
       "found_path": false
     },
     {
       "samples_drawn": 5000,
       "nodes": 3409,
       "edges": 23171,
-      "seconds": 0.4057163340039551,
+      "seconds": 0.7084247919992777,
       "found_path": false
     }
   ],
-  "planning_seconds": 0.652,
+  "planning_seconds": 0.985,
   "path_length_m": null,
-  "waypoints": 0,
-  "waypoints_reached": 0
+  "route_length_m": null,
+  "astar_points": 0,
+  "route_points": 0,
+  "goals_sent": 0,
+  "goals_reached": 0
 }
