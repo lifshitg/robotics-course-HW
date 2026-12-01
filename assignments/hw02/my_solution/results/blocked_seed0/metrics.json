@@ -1,0 +1,30 @@
+{
+  "seed": 0,
+  "samples_per_attempt": 600,
+  "neighbors": 20,
+  "max_distance": 1.5,
+  "max_attempts": 3,
+  "planning_radius": 0.3,
+  "plan_only": false,
+  "planning_seconds": 9.461659258000054,
+  "attempts": 3,
+  "retries": 2,
+  "samples": 1800,
+  "nodes": 1802,
+  "edges": 20052,
+  "path_length": null,
+  "waypoints": [],
+  "start": [
+    1.0,
+    3.0
+  ],
+  "goal": [
+    7.0,
+    3.0
+  ],
+  "status": "no_path_found",
+  "layout": "blocked",
+  "readiness_passed": true,
+  "observer_passed": true,
+  "observer": "PASS: blocked; no path reported, no movement; stopped 2 simulated seconds; contact stream clear"
+}

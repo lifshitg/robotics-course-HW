@@ -1,0 +1,75 @@
+{
+  "seed": 2,
+  "samples_per_attempt": 600,
+  "neighbors": 20,
+  "max_distance": 1.5,
+  "max_attempts": 3,
+  "planning_radius": 0.3,
+  "plan_only": false,
+  "planning_seconds": 2.2196301399999356,
+  "attempts": 1,
+  "retries": 0,
+  "samples": 600,
+  "nodes": 602,
+  "edges": 6785,
+  "path_length": 6.028831126058708,
+  "waypoints": [
+    [
+      1.0,
+      3.0
+    ],
+    [
+      1.5125000225380063,
+      3.012500044889748
+    ],
+    [
+      2.162500032223761,
+      2.912500043399632
+    ],
+    [
+      3.012500044889748,
+      2.937500043772161
+    ],
+    [
+      3.787500056438148,
+      2.912500043399632
+    ],
+    [
+      4.562500067986548,
+      2.96250004414469
+    ],
+    [
+      5.237500078044832,
+      3.012500044889748
+    ],
+    [
+      5.8875000877305865,
+      3.012500044889748
+    ],
+    [
+      6.112500091083348,
+      3.087500046007335
+    ],
+    [
+      6.487500096671283,
+      3.062500045634806
+    ],
+    [
+      7.0,
+      3.0
+    ]
+  ],
+  "start": [
+    1.0,
+    3.0
+  ],
+  "goal": [
+    7.0,
+    3.0
+  ],
+  "status": "completed",
+  "layout": "wide",
+  "readiness_passed": true,
+  "observer_passed": true,
+  "observer": "PASS: wide; goal error=0.0195 m; stopped 2 simulated seconds; contact stream clear"
+}
