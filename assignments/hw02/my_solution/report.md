@@ -55,7 +55,9 @@ against a blocking distance of 0.318 m, leaving a corridor only about 6 cm wide
 for the robot's centre (about 11 cm at x = 3). The right-hand panels of the
 `*_cspace.png` figures show this.
 
+![wide_seed0_cspace.png](figures/wide_seed0_cspace.png)
 ![Physical map vs configuration space, mixed](figures/mixed_seed0_cspace.png)
+![blocked_seed0_cspace.png](figures/blocked_seed0_cspace.png)
 
 ## 2. PRM
 
@@ -126,30 +128,53 @@ full-length edge check** as the roadmap edges, then repeats from there.
 
 ## 5. Build, run and dependencies
 
-Tested on macOS (Apple Silicon) with ROS 2 Jazzy and Gazebo Harmonic from
-RoboStack (pixi), because the Ubuntu ARM VM could not run Gazebo. The commands are
-the same on Ubuntu, using `setup.bash` instead of `setup.zsh`.
+Platform: Ubuntu 24.04, ROS 2 Jazzy, Gazebo Harmonic, set up as in the HW2
+[installation guide](../environment/README.md).
 
 Declared run dependencies (`package.xml`): `rclpy`, `nav_msgs`, `geometry_msgs`,
 `std_msgs`, `visualization_msgs`, `hw02_sim`, `python3-numpy`, `python3-scipy`,
-`python3-matplotlib`.
+`python3-matplotlib`. All of them are installed by the guide's `apt install` step.
+
+**Build** (from the repository root; build the HW2 environment first, as in the guide):
 
 ```bash
-source assignments/hw02/environment/install/setup.zsh
-cd assignments/hw02/my_solution && colcon build --symlink-install --base-paths hw02_planner && cd ../../..
-source assignments/hw02/my_solution/install/setup.zsh
+source /opt/ros/jazzy/setup.bash
+source assignments/hw02/environment/install/setup.bash
+cd assignments/hw02/my_solution
+colcon build --symlink-install --base-paths hw02_planner
+cd ../../..
 ```
 
-Each run uses a fresh world, with the observer started before the planner. On a
-machine where other simulations may be running, first give every terminal the
-same private domain, e.g. `export ROS_DOMAIN_ID=57 GZ_PARTITION=hw02_$USER`.
+**Source in every new terminal** (from the repository root):
 
 ```bash
+source /opt/ros/jazzy/setup.bash
+source assignments/hw02/environment/install/setup.bash
+source assignments/hw02/my_solution/install/setup.bash
+```
+
+On a machine where other simulations may be running, also give every terminal the
+same private domain, e.g. `export ROS_DOMAIN_ID=57 GZ_PARTITION=hw02_$USER`.
+
+**Run** one layout/seed on a fresh world, with the observer started before the
+planner, each command in its own terminal:
+
+```bash
+# Terminal A: simulation (add rviz:=true to see the cspace, roadmap and path)
 ros2 launch hw02_sim simulation.launch.py layout:=mixed gui:=false
+
+# Terminal B: independent observer
 ros2 run hw02_sim check_navigation --layout mixed --timeout 300
+
+# Terminal C: planner
 ros2 run hw02_planner planner_node --ros-args -p seed:=0 -p run_name:=mixed \
     -p figure_dir:=assignments/hw02/my_solution/figures
 ```
+
+Replace `mixed` with `wide` or `blocked` and `seed:=0` with 1 or 2 for the other
+runs. Stop all three and restart the simulation between runs. Add
+`-p shortcut:=false` to the planner to drive every A* point instead of the
+shortened route.
 
 **Readiness:** all seven checks passed before every run (advancing clock, raw map,
 start/goal, fresh robot pose, live contact monitoring, map/base TF, go-to helper).
@@ -265,5 +290,7 @@ with that, but the proof comes from configuration space, not from the PRM.
   path, and the same seed gives the same path.
 
 ```bash
-PYTHONPATH=assignments/hw02/my_solution/hw02_planner:$PYTHONPATH python -m pytest -q assignments/hw02/my_solution/hw02_planner/test
+source /opt/ros/jazzy/setup.bash
+source assignments/hw02/environment/install/setup.bash
+PYTHONPATH=assignments/hw02/my_solution/hw02_planner:$PYTHONPATH python3 -m pytest -q assignments/hw02/my_solution/hw02_planner/test
 ```

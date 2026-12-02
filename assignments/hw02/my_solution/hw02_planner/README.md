@@ -15,18 +15,25 @@ Configuration space → PRM → A* → one `go_to` per waypoint.
 Settings live at the top of `planner.py`: sample schedule `1000 → 2000 → 5000`,
 `k = 12` neighbours, maximum edge `1.5 m`. Random generator seed = (`seed`, attempt).
 
-## Build (macOS / RoboStack, from the repository root)
+## Build (Ubuntu 24.04 + ROS 2 Jazzy, from the repository root)
 
 ```bash
-pixi shell --manifest-path ~/ros2-jazzy/pixi.toml
-```
-```bash
-source assignments/hw02/environment/install/setup.zsh
+source /opt/ros/jazzy/setup.bash
+source assignments/hw02/environment/install/setup.bash
 cd assignments/hw02/my_solution && colcon build --symlink-install --base-paths hw02_planner && cd ../../..
 ```
 
-## Run one demonstration (three terminals, each sourced as above plus
-`source assignments/hw02/my_solution/install/setup.zsh`)
+## Run one demonstration
+
+In each of three terminals, from the repository root:
+
+```bash
+source /opt/ros/jazzy/setup.bash
+source assignments/hw02/environment/install/setup.bash
+source assignments/hw02/my_solution/install/setup.bash
+```
+
+Then one command per terminal:
 
 ```bash
 ros2 launch hw02_sim simulation.launch.py layout:=mixed gui:=false
@@ -53,5 +60,7 @@ Restart the simulation for every layout/seed. With `figure_dir` set, the node sa
 ## Tests
 
 ```bash
-PYTHONPATH=assignments/hw02/my_solution/hw02_planner:$PYTHONPATH python -m pytest -q assignments/hw02/my_solution/hw02_planner/test
+source /opt/ros/jazzy/setup.bash
+source assignments/hw02/environment/install/setup.bash
+PYTHONPATH=assignments/hw02/my_solution/hw02_planner:$PYTHONPATH python3 -m pytest -q assignments/hw02/my_solution/hw02_planner/test
 ```
