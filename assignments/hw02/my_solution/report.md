@@ -1,26 +1,25 @@
 # HW02: Configuration Space, PRM and A*
 
-The one-shot implementation receives the provided static map/start/goal, constructs configuration
-space and our own PRM/A*, publishes results, and optionally executes waypoints
-through `RobotClient`. No perception, SLAM, Nav2, reference planner, hardcoded
-obstacle coordinates, or layout-dependent planning branch is used.
+**Students:** _Firstname Lastname_
 
-## Environment and commands
+The `hw02_solution` package does the following:
 
-Validated on WSL2 Ubuntu 24.04.4, Python 3.12.3, ROS Jazzy, Gazebo Harmonic
-8.15.0, NumPy 1.26.4, SciPy 1.11.4, Matplotlib 3.6.3. This is an existing
-installation, not a clean-OS certification. All shared/student packages built;
-talker/listener, all seven readiness checks, and both unchanged setup examples passed.
-Worlds were restarted after example motion.
+1. Reads the map, start and goal from ROS topics.
+2. Builds the configuration space.
+3. Builds its own PRM and searches it with its own A*.
+4. Publishes the results.
+5. If enabled, drives the route one waypoint at a time through the provided
+   `RobotClient.go_to` helper.
 
-[package.xml](src/hw02_solution/package.xml) declares `rclpy`, `nav_msgs`,
-`geometry_msgs`, `rcl_interfaces`, `builtin_interfaces`, `std_msgs`,
-`visualization_msgs`, `hw02_sim`, `hw02_interfaces`, NumPy, SciPy, Matplotlib
-and test dependencies. [setup.py](src/hw02_solution/setup.py) registers the
-executable and Python dependencies. Installation prerequisites are in the
-[shared setup guide](../environment/README.md).
+It uses no reference planner, no hardcoded obstacle coordinates, and no logic
+that depends on the layout name.
 
-Exact build, in Ubuntu/WSL Bash from the repository root:
+## 1. Build, run, dependencies and readiness
+
+Tested on WSL2 Ubuntu 24.04, ROS 2 Jazzy, Gazebo Harmonic 8.15, Python 3.12,
+NumPy 1.26, SciPy 1.11 and Matplotlib 3.6.
+
+### Build (from the repository root)
 
 ```bash
 source /opt/ros/jazzy/setup.bash
@@ -32,38 +31,63 @@ colcon --log-base assignments/hw02/my_solution/log build \
   --symlink-install --base-paths assignments/hw02/my_solution/src \
   --build-base assignments/hw02/my_solution/build \
   --install-base assignments/hw02/my_solution/install --executor sequential
-source assignments/hw02/my_solution/install/setup.bash
 ```
 
-In **every** new terminal, from the repository root:
+### Source in every new terminal (from the repository root)
 
 ```bash
 source /opt/ros/jazzy/setup.bash
 source assignments/hw02/environment/install/setup.bash
 source assignments/hw02/my_solution/install/setup.bash
-export ROS_DOMAIN_ID=42 GZ_PARTITION=hw02_phase1_20261120
 ```
 
-Start one fresh world in A, observer in B **before** implementation in C:
+### Run one demonstration
+
+Start a fresh world for every run. Start the observer **before** the planner.
 
 ```bash
-# A: gui:=true shows Gazebo; it also starts physics, not a second viewer.
+# Terminal A: simulation (gui:=true to watch Gazebo, rviz:=true for RViz)
 ros2 launch hw02_sim simulation.launch.py layout:=wide gui:=false
 ```
 ```bash
-# B
+# Terminal B: public observer
 ros2 run hw02_sim check_navigation --layout wide --timeout 300
 ```
 ```bash
-# C
+# Terminal C: plan and execute
 ros2 run hw02_solution planner_inputs --ros-args -p execute:=true -p seed:=0
 ```
 
-Repeat `wide` and `mixed` with seeds 0/1/2; use `blocked`, seed 0 for no-path.
-Launch/observer names and domain/partition must match. Stop old processes and
-restart world/node for each execution. No concurrent manual or second-planner
-commands. Without `execute:=true`, the same executable only plans.
-Readiness/examples, before restarting for a demo:
+- Repeat this for `wide` and `mixed` with seeds 0, 1 and 2, and for `blocked`
+  with seed 0. Stop all three terminals and restart the world between runs.
+- Without `-p execute:=true` the node only plans and publishes; it never moves
+  the robot.
+- To save a figure, add `-p figure_path:=assignments/hw02/my_solution/figures/<name>.png`.
+  The default is the git-ignored `build/hw02/planner.png`.
+
+| ROS parameter | Default | Meaning |
+| --- | --- | --- |
+| `seed` | 0 | Random seed for PRM sampling |
+| `samples` | 2000 | Free samples to accept |
+| `neighbors` | 30 | Nearest candidates per node |
+| `max_draws` | 20000 | Maximum random draws |
+| `execute` | false | Drive the route through `go_to` |
+| `figure_path` | `assignments/hw02/my_solution/figures/<name>.png` | Where to save the PNG; empty disables it |
+
+### Declared dependencies
+
+[package.xml](src/hw02_solution/package.xml) declares:
+
+- ROS packages: `rclpy`, `nav_msgs`, `geometry_msgs`, `std_msgs`,
+  `visualization_msgs`, `rcl_interfaces`, `builtin_interfaces`, `hw02_sim`,
+  `hw02_interfaces`.
+- Python: `python3-numpy`, `python3-scipy`, `python3-matplotlib`.
+- Tests: `ament_flake8`, `ament_pep257`, `python3-pytest`.
+
+### Readiness results
+
+The simulation ran in terminal A (`layout:=wide gui:=false`), and these commands
+ran in terminal B on 2026-12-02:
 
 ```bash
 ros2 run hw02_sim readiness_demo
@@ -71,144 +95,201 @@ python3 assignments/hw02/my_solution/read_map.py
 python3 assignments/hw02/my_solution/move_demo.py
 ```
 
-## Configuration space and collision checking
+```text
+PASS: advancing clock
+PASS: raw map
+PASS: start/goal
+PASS: fresh robot pose
+PASS: live contact monitoring
+PASS: map/base TF
+PASS: go-to helper
 
-The entire assignment plans in 2D:
+Frame=map; size=320x240; resolution=0.025 m
+Origin=(0.0, 0.0); occupied=8000; unknown=0
+PASS: map received and saved to build/hw02/demo_map
 
-$$q=(x,y),\qquad R=0.25+0.05=0.30\ {\rm m}.$$
-
-The circular footprint is heading-independent; the helper handles turning.
-The raw map is row-major: `data[row * width + column]`, columns=X, rows=Y.
-World-to-grid conversion uses the received origin/resolution.
-Upper extents are excluded. Received float32 resolution can floor nominal grid-line
-positions into preceding cells; no hardcoded map metadata replaces it.
-
-[grid.py](src/hw02_solution/hw02_solution/grid.py) and
-[planner_inputs.py](src/hw02_solution/hw02_solution/planner_inputs.py) validate
-frames, finite coordinates, dimensions, resolution, data length/range and planar
-targets. The provided map has axis-aligned identity rotation; supporting arbitrary
-rotated maps is outside HW02. Inputs use reliable/transient-local QoS and
-`use_sim_time`. Each input is stored once after validation; later publications
-are ignored rather than compared, updated, or used for replanning.
-
-[cspace.py](src/hw02_solution/hw02_solution/cspace.py) treats unknown `-1` and
-all nonzero cells as occupied. A C-space cell is blocked when any part of its
-closed square is within 0.30 m of an occupied cell's closed square. Equal-size
-cell offset distance, used in the dilation kernel:
-
-$$d=s\sqrt{\max(|\Delta c|-1,0)^2+\max(|\Delta r|-1,0)^2},\qquad d\le R.$$
-
-This accounts for cell area, not just centers. Exterior/boundary clearance is
-also inflated even without raw boundary cells; too-small rooms become blocked.
-SciPy performs numerical dilation, not planning. Rasterization is conservative
-and may close barely passable continuous gaps; the radius is never reduced.
-
-Point checks are zero-length segment checks. The complete segment is intersected
-analytically with closed occupied-cell rectangles using slab intervals. Candidate
-bounds include neighboring cells for roundoff; corner/grid-line contact is
-rejected, with a one-ULP conservative near-contact comparison. There is no finite
-sampling step that could skip a thin obstacle. Nonfinite/out-of-map positions
-raise errors, never return free.
-
-## PRM, A* and execution
-
-[roadmap.py](src/hw02_solution/hw02_solution/roadmap.py) inserts received start/goal
-as vertices 0/1, accepts unique collision-free uniform random samples, and forms
-undirected k-nearest candidate pairs. Each pair is collision-checked once and
-stored symmetrically with Euclidean weight. SciPy `cKDTree` finds candidates only.
-
-| Parameter/policy | Value used in every room |
-| --- | --- |
-| Accepted random samples | 2000, plus start and goal |
-| Nearest candidates | 30 per vertex |
-| Maximum draws | 20000, including rejected/duplicate candidates |
-| Seed | 0, 1, or 2 |
-| Distance cutoff | None |
-| Attempts/retries | One planning attempt per process, zero retries |
-
-Undirected choices can yield more than 30 final neighbors. Distinct candidate
-pairs are bounded by vertex-count times neighbor-count. Exhausted sampling is an
-explicit failure, not a successful partial graph. Later latched inputs never
-rebuild or retry a failed/no-path plan. Restart the world and node for a new run.
-
-[search.py](src/hw02_solution/hw02_solution/search.py) uses our own heap-based A*:
-
-$$w(u,v)=\|u-v\|_2,\qquad h(v)=\|v-q_g\|_2,\qquad f(v)=g(v)+h(v).$$
-
-Euclidean heuristic is admissible/consistent for the validated PRM's weights.
-Stale heap entries are skipped; only improved costs are queued. Reconstruction
-walks the parent chain from goal back to start, so only a complete graph route
-is returned. PRM has already checked every accepted edge; A* does not repeat those checks.
-Disconnected goals return no route, never a partial success; coincident endpoints
-support zero length. This is shortest within the graph, not a globally shortest
-continuous route. A* consumes our validated PRM, not arbitrary external graph data.
-
-[execution.py](src/hw02_solution/hw02_solution/execution.py) polls one helper
-future at a time on a steady-clock timer while ROS continues spinning. It waits
-at most 30 wall seconds for helper discovery, then sends the start waypoint and
-subsequent destinations. Each advance requires a successful helper result;
-the helper verifies measured arrival within 0.02 m and stops before success.
-As instructed, all demonstrations begin in a fresh world at the supplied start.
-
-The provided helper handles steering, contacts, stale feedback, a two-wall-second
-clock stall, 120-second destination deadline and 130-second client response
-deadline. Student code does not duplicate the provided localization, arrival,
-contact or clock checks. It reports action failures and stops the sequence;
-there is no automatic retry or resume.
-No competing velocity publisher is created.
-
-Ctrl+C/SIGTERM cancel while ROS stays alive for up to five seconds of
-acknowledgement/late acceptance. Unconfirmed cancellation is an explicit error.
-Hard termination bypasses that cleanup; stop/restart simulation instead.
-
-## Outputs and figures
-
-All four publishers are reliable/transient-local in `map`: `/hw02/cspace`
-(`OccupancyGrid`, original metadata), `/hw02/roadmap` (`MarkerArray`, samples,
-edges/start/goal), `/hw02/planned_path` (`Path`), `/hw02/planner_status` (`String`).
-Statuses are `planning`, `path_found`, `executing`, `completed`, `no_path_found`,
-`failed`. Late subscribers receive snapshots. Invalid initial inputs are logged
-and not stored. After accepting each input, no later update is processed.
-No-path retains the real graph but has an empty path and requests no motion.
-Leave the node alive at least three simulated seconds after no-path.
-
-[outputs.py](src/hw02_solution/hw02_solution/outputs.py) saves PNG comparisons
-using world extents, equal aspect and `origin='lower'`. Left=raw map,
-right=inflated obstacles/blue PRM, green start, red goal, orange selected route.
-No-path figures contain no invented route. Default output is ignored
-`build/hw02/planner.png`; `figure_path` can name a submission PNG or be empty to
-disable export. Export failures are explicit `failed` results with no route execution.
-Figures from older processes are not automatically deleted; check the current
-status/output rather than treating an old PNG as evidence of the latest run.
-
-```bash
-ros2 run hw02_solution planner_inputs --ros-args \
-  -p figure_path:=assignments/hw02/my_solution/figures/wide_seed0.png
+PASS: fresh localization and helper
+PASS: outward movement
+PASS: return to start
 ```
 
-![Wide room](figures/wide_seed0.png)
+All seven readiness checks and both examples passed. The world was restarted
+after the movement example and before any demonstration.
 
-Wide central gaps remain open after inflation.
+## 2. Configuration space
 
-![Mixed room](figures/mixed_seed0.png)
+The robot is a circle of radius 0.25 m. Adding the 0.05 m margin gives a planning
+radius **R = 0.30 m**. A circle looks the same at every heading, so heading never
+affects collisions and the configuration is just **q = (x, y)**. For a circle,
+the configuration-space obstacle is the physical obstacle grown by R. After
+growing every obstacle, the robot can be planned as a single point.
 
-Some narrow gaps close. The usable first-column passage lies above the direct
-line and the second below it, forcing direction changes.
+`inflate()` in [cspace.py](src/hw02_solution/hw02_solution/cspace.py) builds the
+configuration space from the received `/map`:
 
-![Blocked room](figures/blocked_seed0.png)
+- **Unknown cells:** every cell that isn't 0, including `-1` (unknown) and
+  `100` (occupied), counts as an obstacle.
+- **Cell area:** an occupied cell means the obstacle could be anywhere inside
+  that square. Distance is therefore measured between the nearest edges of two
+  cells, not their centers. With cell size s:
+  $$d = s\sqrt{\max(|\Delta c|-1,0)^2 + \max(|\Delta r|-1,0)^2} \le R.$$
+  A disc-shaped kernel built from this rule is applied with SciPy's
+  `binary_dilation`. SciPy only does the array operation, not any planning.
+- **Room boundaries:** every cell within 0.30 m of the map edge is blocked, even
+  if the raw map had no wall cells there.
+- **Rounding:** the 0.30 m limit is raised by one floating-point step, so a cell
+  that is exactly 0.30 m away counts as blocked. The result may block slightly
+  more than the true shape, but never less.
 
-Inflated pillars join the boundaries into a barrier. Individually free endpoints
-are in disconnected regions; no orange route is drawn.
+The result is published on `/hw02/cspace` with the original map metadata.
 
-## Measured results
+The map's row-major indexing (`data[row*width + column]`, column = X, row = Y)
+and the received origin and resolution are used for every world-to-grid
+conversion ([grid.py](src/hw02_solution/hw02_solution/grid.py)).
 
-The following results were verified with the requirements-only version on 2026-11-28.
-All seeds have 2002 nodes, 2000 samples/30 neighbors/20000 draws, one attempt,
-zero retries. Every real run started a public observer before the implementation.
-Planning timings are separate warm-process `perf_counter` measurements of grid
-validation, inflation, PRM and A*, excluding ROS/graphics/control.
-Elapsed execution time includes those overheads and extra stopped-time monitoring.
-They are machine-dependent measurements, not benchmark guarantees.
+### Which gaps close
+
+In configuration space each pillar grows from radius 0.40 m to
+0.40 + 0.30 = **0.70 m**. Two pillars whose centers are Δ apart leave:
+
+- a physical gap of Δ − 0.80 m;
+- a configuration-space gap of Δ − 1.40 m.
+
+The gap is open only if Δ > 1.40 m. The gap between the outer pillars and the
+walls is 0.05 m, so it is always closed. Pillar centers are from
+`hw02_sim/scenario.py`; the planner itself reads only `/map`.
+
+| Layout | Column | Pillar centers (y) | Physical gaps (m) | C-space gaps (m) | Open gaps |
+| --- | --- | --- | --- | --- | --- |
+| `wide` | x = 3 and x = 5 | 0.45, 2.15, 3.85, 5.55 | 0.90, 0.90, 0.90 | 0.30, 0.30, 0.30 | all three, in both columns |
+| `mixed` | x = 3 | 0.45, 1.70, 2.85, 4.40, 5.55 | 0.45, 0.35, 0.75, 0.35 | −0.15, −0.25, **0.15**, −0.25 | only y ≈ 2.85–4.40 (above the start) |
+| `mixed` | x = 5 | 0.45, 1.60, 3.15, 4.30, 5.55 | 0.35, 0.75, 0.35, 0.45 | −0.25, **0.15**, −0.25, −0.15 | only y ≈ 1.60–3.15 (below the goal) |
+| `blocked` | x = 4 | 0.45, 1.47, 2.49, 3.51, 4.53, 5.55 | 0.22 each | −0.38 each | none |
+
+- **`wide`:** every gap between pillars stays open, with a 0.30 m corridor for
+  the robot's center, so the straight line from start to goal is almost free.
+- **`mixed`:** the 0.35 m and 0.45 m gaps are narrower than the robot's 0.50 m
+  body, so they close. Only one gap per column stays open: the first is *above*
+  y = 3 and the second is *below* it. That forces the route to go up, then down,
+  then up again.
+- **`blocked`:** every gap is 0.22 m, less than half the robot's width. The
+  grown pillars and the walls form one continuous wall from bottom to top.
+
+## 3. PRM
+
+`build_prm()` in [roadmap.py](src/hw02_solution/hw02_solution/roadmap.py) builds
+the roadmap:
+
+1. **Start and goal** from `/hw02/start` and `/hw02/goal` are checked to be free
+   and added as nodes 0 and 1.
+2. **Sampling:** a seeded `random.Random(seed)` draws uniform points inside the
+   map. A point is kept only if it is on a free configuration-space cell and isn't
+   a duplicate. Sampling stops after 2000 accepted samples or 20000 draws. If
+   the draw budget runs out first, planning fails explicitly instead of
+   continuing with a partial graph.
+3. **Candidate edges:** SciPy's `cKDTree` finds the 30 nearest nodes of each
+   node. It's only used for this lookup. Duplicate pairs (A–B and B–A) are
+   merged.
+4. **Edge check:** `edge_is_free()` checks each candidate along its **entire
+   length**. It doesn't sample points along the edge. For every blocked cell in
+   the box around the segment, it calculates exactly whether the segment touches
+   that square, using the parametric segment P(t), t ∈ [0, 1], intersected with
+   the cell's x- and y-ranges. Touching an edge or corner counts as a collision.
+   An endpoint outside the map raises an error. The map is a rectangle, and both
+   endpoints must be inside it, so no accepted edge can leave the map.
+5. **Graph:** accepted edges are stored in both directions, with cost equal to
+   their Euclidean length.
+
+| Setting | Value (same in every layout) |
+| --- | --- |
+| Accepted samples | 2000, plus start and goal |
+| Nearest candidates | 30 per node |
+| Maximum draws | 20000 |
+| Seeds | 0, 1, 2 |
+| Planning attempts | 1 per run; no retries |
+
+**Why 2000/30:** a smaller 1000/15 roadmap missed the solvable `mixed` room,
+whose open gaps are only 0.15 m wide in configuration space. Raising only one
+of the two settings still missed one tested seed. 2000/30 solved every tested
+seed with no layout-specific rules.
+
+## 4. A*
+
+`a_star()` in [search.py](src/hw02_solution/hw02_solution/search.py) is a
+heap-based A* from node 0 (start) to node 1 (goal):
+
+$$w(u,v)=\lVert u-v\rVert_2,\qquad h(v)=\lVert v-q_{goal}\rVert_2,\qquad f=g+h.$$
+
+- The edge cost is the Euclidean edge length, stored when the PRM is built.
+- The heuristic is the straight-line distance to the goal.
+- A straight line is never longer than a path through the graph, so the heuristic
+  never overestimates. A* therefore returns the **shortest route in the
+  roadmap**. That isn't necessarily the shortest possible path in the room.
+- Outdated heap entries are skipped. The route is rebuilt by following parent
+  links from the goal back to the start.
+- If the goal is unreachable in the graph, A* returns **no route**, never a
+  partial one.
+
+## 5. Execution and failure handling
+
+`WaypointExecutor` in [execution.py](src/hw02_solution/hw02_solution/execution.py)
+runs only if A* found a complete route and `execute:=true`:
+
+- A timer runs every 0.1 s on the steady clock and checks the current
+  `go_to` request. Nothing blocks, so ROS keeps processing callbacks the whole
+  time.
+- Only one `go_to(x, y)` request is ever pending. The next waypoint is sent only
+  after the previous one reports success.
+- Any failure stops the sequence, cancels movement and publishes `failed`. The
+  failure can be a helper failure, a missing result, or the helper not appearing
+  within 30 s. There is no automatic retry or resume.
+- On Ctrl+C or SIGTERM, the node cancels pending movement and keeps ROS running
+  for up to 5 s until the cancellation is confirmed.
+- **No path:** `/hw02/planner_status` becomes `no_path_found` and no `go_to` is
+  ever sent, so the robot stays stopped. The node keeps running until it is
+  stopped, which is well over the required three simulated seconds.
+
+Steering, arrival tolerance, contact detection and timeouts are done by the
+provided helper. The node publishes no velocity commands of its own.
+
+## 6. Outputs and figures
+
+All outputs use the `map` frame and reliable/transient-local QoS:
+
+| Topic | Type | Content |
+| --- | --- | --- |
+| `/hw02/cspace` | `nav_msgs/OccupancyGrid` | Inflated map, same metadata as `/map` |
+| `/hw02/roadmap` | `visualization_msgs/MarkerArray` | Samples, accepted edges, start and goal |
+| `/hw02/planned_path` | `nav_msgs/Path` | Start-to-goal route; empty if there is no path |
+| `/hw02/planner_status` | `std_msgs/String` | `planning`, `path_found`, `executing`, `completed`, `no_path_found`, `failed` |
+
+Each figure shows the physical map on the left. On the right it shows the
+configuration space (black), the PRM samples and edges (blue), the start
+(green), the goal (red) and the selected path (orange). Both panels use world
+coordinates with `origin='lower'`, so they match Gazebo.
+
+![Wide room, seed 0](figures/wide_seed0.png)
+
+**`wide`:** all gaps between pillars stay open after inflation. The route is
+nearly straight, at 6.02 m against a 6.00 m straight-line distance.
+
+![Mixed room, seed 0](figures/mixed_seed0.png)
+
+**`mixed`:** most gaps close. The route goes up through the only open gap at
+x = 3, then down through the only open gap at x = 5.
+
+![Blocked room, seed 0](figures/blocked_seed0.png)
+
+**`blocked`:** the grown pillars form a solid wall. The roadmap fills both halves
+but has no edge across, and no route is drawn.
+
+## 7. Planning and execution results
+
+All runs used 2000 samples, 30 neighbors, a 20000-draw limit, one attempt and
+zero retries. Each run used a fresh world, with the public observer started
+before the planner. Planning time is the `perf_counter` time for C-space,
+PRM and A*. It doesn't include ROS startup, figure drawing or driving, and
+depends on the machine.
 
 | Layout | Seed | Nodes | Edges | Draws | Retries | Planning (s) | Path length (m) |
 | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -218,9 +299,9 @@ They are machine-dependent measurements, not benchmark guarantees.
 | `mixed` | 0 | 2002 | 33525 | 3674 | 0 | 0.4745 | 6.692012 |
 | `mixed` | 1 | 2002 | 33591 | 3777 | 0 | 0.4614 | 6.681439 |
 | `mixed` | 2 | 2002 | 33496 | 3696 | 0 | 0.4813 | 6.690267 |
-| `blocked` | 0 | 2002 | 33407 | 3054 | 0 | 0.4455 | n/a |
+| `blocked` | 0 | 2002 | 33407 | 3054 | 0 | 0.4455 | no path |
 
-| Layout | Seed | Commands | Goal error (m) | Elapsed wall (s) | Public observer |
+| Layout | Seed | `go_to` calls | Final error (m) | Wall time (s) | Public observer |
 | --- | --- | --- | --- | --- | --- |
 | `wide` | 0 | 19 | 0.015511 | 87.218 | PASS, stopped, no contact |
 | `wide` | 1 | 20 | 0.016903 | 87.851 | PASS, stopped, no contact |
@@ -228,20 +309,44 @@ They are machine-dependent measurements, not benchmark guarantees.
 | `mixed` | 0 | 21 | 0.017602 | 101.520 | PASS, stopped, no contact |
 | `mixed` | 1 | 20 | 0.017866 | 96.102 | PASS, stopped, no contact |
 | `mixed` | 2 | 21 | 0.019169 | 99.847 | PASS, stopped, no contact |
-| `blocked` | 0 | 0 | n/a | 12.995 | PASS, no path/no movement |
+| `blocked` | 0 | 0 | n/a | 12.995 | PASS, no path, no movement |
 
-Public criteria: arrival within 0.10 m, stopped two simulated seconds, fresh
-physics/contact streams and no obstacle contact. Maximum recorded error was
-0.019169 m; extra monitoring confirmed three stopped simulated seconds.
-Blocked stayed exactly at start with zero destinations. Action success alone is
-not used as navigation evidence.
+The observer independently checked four things in every solvable run:
 
-## Validation and limitations
+- arrival within 0.10 m;
+- the robot stopped for two simulated seconds;
+- fresh physics data;
+- no wall or pillar contact.
 
-The supplied 21 infrastructure tests and 71 student cases cover raw map/world,
-geometry, deterministic PRM, shortest paths, first-valid inputs, late ROS outputs,
-figures, sequential execution and cancellation. Fake ROS cases are not physics
-evidence. Test commands, after the common setup, using unused domains:
+The largest final error was 0.019 m. The action's own success result was not
+used as evidence.
+
+## 8. No path in `blocked`, and sampling limits
+
+**Bounded result:** in `blocked`, sampling accepted all 2000 samples after 3054
+of the 20000 allowed draws. The PRM was built with 33407 edges, but none of them
+crosses the wall of grown pillars, so start (node 0) and goal (node 1) are in
+separate parts of the graph. A* emptied its queue and returned no route. The
+node published `no_path_found` and an empty path, and sent zero `go_to`
+requests. The observer confirmed that the robot never moved.
+
+**What a missing path does and doesn't prove:** a PRM is random, with a finite
+number of samples. If it finds no route, that only shows *this roadmap* has
+none. A narrow passage may simply have received no samples. That's what happened
+with the 1000/15 settings in `mixed`: the room is solvable, but the smaller
+roadmap missed its 0.15 m openings. More samples, more neighbors or a different
+seed can find such passages.
+
+`blocked` is different. Section 2 shows that every gap is closed in the
+configuration space itself (0.22 m physical gaps, −0.38 m after inflation). The
+open space is split into two separate regions, so no number of samples could
+connect start and goal. The PRM result agrees with the geometry. The planner
+doesn't use the layout name to decide this.
+
+## 9. Tests
+
+From the repository root, after building and sourcing, using ROS domains with no
+simulation running:
 
 ```bash
 ROS_DOMAIN_ID=84 python3 -m pytest -q \
@@ -250,64 +355,33 @@ ROS_DOMAIN_ID=85 colcon --log-base assignments/hw02/my_solution/log test \
   --base-paths assignments/hw02/my_solution/src \
   --build-base assignments/hw02/my_solution/build \
   --install-base assignments/hw02/my_solution/install \
-  --packages-select hw02_solution --event-handlers console_direct+ \
-  --return-code-on-test-failure
+  --packages-select hw02_solution --return-code-on-test-failure
 colcon --log-base assignments/hw02/my_solution/log test-result \
   --test-result-base assignments/hw02/my_solution/build --verbose
 ```
 
-Never run fake publishers in a live simulation domain. Prior geometry validation
-included exhaustive square distances, 6036 rational segment/reversal checks,
-grid-line/corner roundoff and independent shortest-path/physical-clearance
-oracles. Oracles are test-only, not imported application planners.
-Actual SIGINT and pause/resume injections in the current version stopped during
-waypoint 2, without waypoint 3, contact or automatic continuation. These test
-required interruption cancellation and provided-helper failure handling.
+On 2026-12-02 all 21 provided tests and all 71 package tests passed. The package
+tests cover:
 
-Finite PRM failure is not impossibility proof: smaller 1000/15 settings missed
-the solvable mixed room. Increasing only one setting still missed a tested seed;
-2000/30 worked without layout-specific rules. Blocked failure agrees with the
-C-space barrier, not an assumption based on the layout name.
+- grid conversion and C-space inflation, including unknown cells, boundaries and
+  cell area;
+- full-length edge checks, including corners and grid lines;
+- deterministic PRM construction for a fixed seed;
+- A* shortest paths and disconnected graphs;
+- input handling and published outputs;
+- figures;
+- waypoint sequencing, failure and cancellation.
 
-All nine seeded C-space/graph/route results match the earlier implementation
-exactly, and all three comparison PNGs are pixel-identical. Depth-one status
-snapshots guarantee the latest state, not every short-lived intermediate event.
-All agent-owned validation processes were stopped. Logs are ignored under
-`build/hw02/requirements_only/`.
+The tests use fake ROS publishers, so they don't replace the simulation results
+in section 7.
 
-### Requirements-only simplification, 2026-11-28
+## 10. Limitations
 
-The current implementation accepts each first valid static input and plans once.
-It removes map comparison/update logic, automatic replanning, changing-input
-invalidation, stale display/figure deletion, and the unused inverse-grid helper.
-Execution uses only the provided action result instead of duplicating localization,
-initial-alignment and measured-arrival checks. PRM checks every edge; A* does not
-recheck them or support arbitrary externally constructed graphs.
-
-| HW02 requirement | Current implementation |
-| --- | --- |
-| Read map/start/goal; correct origin/indexing/QoS | First valid ROS inputs, `GridMap`, reliable/transient-local |
-| 0.30 m footprint, unknowns, occupied-cell area, boundaries | Unchanged C-space inflation |
-| Full-length edge collision checking | Unchanged check before every accepted PRM edge |
-| Own seeded PRM and Euclidean A* | Unchanged graph/route results; finite draw budget, one attempt |
-| One waypoint at a time; stop on failure | One pending `RobotClient` future, success before next request |
-| Cancel on interruption | Cancel and spin for acknowledgement while ROS remains alive |
-| Required outputs and figures | All four latched topics and correctly oriented saved figures |
-| Blocked no-path and no movement | Empty route, `no_path_found`, node stays alive with zero goals |
-
-Source decreased from 770 to 623 lines (636 to 503 code-bearing lines).
-The focused suite has 71 passing cases; tests of removed extra behaviors were
-replaced by one-shot input/sequencing tests. All 21 provided tests remain unchanged.
-Basic invalid initial input and file/action errors are still reported explicitly;
-removing updates does not mean silently accepting bad initial map data.
-
-RViz startup/subscriptions were verified, not manual GUI rendering. The known
-[first-map shader warning](https://github.com/ros2/rviz/issues/463) is upstream;
-PNGs were visually inspected without OpenGL. Third-party lint fork warnings
-remain. Static axis-aligned map/circular-footprint assumptions are explicit;
-this is not a dynamic-obstacle planner or general safety certification.
-
-Source/report/figures remain in `my_solution/`; builds/logs are ignored.
-HW01/shared infrastructure/examples/public tests are untouched. The fork PR
-stays draft; names and formal [course submission](../../../README.md#submitting-an-assignment)
-are deferred.
+- Only static, axis-aligned maps and a circular robot are handled. A
+  non-circular robot would need (x, y, θ).
+- Conservative rasterization can close a gap that is only barely passable in
+  continuous space. The radius is never reduced to prevent that.
+- The planner runs once per process. A new run needs a restarted world and
+  node.
+- RViz startup was checked, but not its on-screen rendering. The PNG figures
+  were inspected directly.
