@@ -161,7 +161,7 @@ planner, each command in its own terminal:
 
 ```bash
 # Terminal A: simulation (add rviz:=true to see the cspace, roadmap and path)
-ros2 launch hw02_sim simulation.launch.py layout:=mixed gui:=false
+ros2 launch hw02_sim simulation.launch.py
 
 # Terminal B: independent observer
 ros2 run hw02_sim check_navigation --layout mixed --timeout 300

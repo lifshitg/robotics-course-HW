@@ -15,18 +15,18 @@
       "samples_drawn": 1000,
       "nodes": 546,
       "edges": 3788,
-      "seconds": 0.07707716699223965,
+      "seconds": 0.07484420799301006,
       "found_path": false
     },
     {
       "samples_drawn": 2000,
       "nodes": 1115,
       "edges": 7656,
-      "seconds": 0.14889137500722427,
+      "seconds": 0.1475334999995539,
       "found_path": true
     }
   ],
-  "planning_seconds": 0.226,
+  "planning_seconds": 0.222,
   "path_length_m": 6.811,
   "route_length_m": 6.688,
   "astar_points": 24,
