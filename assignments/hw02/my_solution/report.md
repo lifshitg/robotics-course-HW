@@ -1,6 +1,6 @@
 # HW02: Configuration Space, PRM and A*
 
-**Students:** _Firstname Lastname_
+**Students:** Osher Benzino and Or Fizitzki
 
 The `hw02_solution` package does the following:
 
