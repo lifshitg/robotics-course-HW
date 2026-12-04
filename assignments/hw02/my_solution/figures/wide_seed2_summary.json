@@ -1,0 +1,29 @@
+{
+  "run": "wide",
+  "seed": 2,
+  "outcome": "completed",
+  "sample_schedule": [
+    1000,
+    2000,
+    5000
+  ],
+  "neighbours_per_node": 16,
+  "max_edge_length_m": 1.5,
+  "shortcut": true,
+  "attempts": [
+    {
+      "samples_drawn": 1000,
+      "nodes": 616,
+      "edges": 5607,
+      "seconds": 0.3386052970017772,
+      "found_path": true
+    }
+  ],
+  "planning_seconds": 0.339,
+  "path_length_m": 6.054,
+  "route_length_m": 6.0,
+  "astar_points": 15,
+  "route_points": 2,
+  "goals_sent": 1,
+  "goals_reached": 1
+}
