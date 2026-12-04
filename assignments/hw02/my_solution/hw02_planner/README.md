@@ -13,7 +13,7 @@ Configuration space → PRM → A* → one `go_to` per waypoint.
 | `plotting.py` | Report figures |
 
 Settings live at the top of `planner.py`: sample schedule `1000 → 2000 → 5000`,
-`k = 12` neighbours, maximum edge `1.5 m`. Random generator seed = (`seed`, attempt).
+`k = 16` neighbours, maximum edge `1.5 m`. Random generator seed = (`seed`, attempt).
 
 ## Build (Ubuntu 24.04 + ROS 2 Jazzy, from the repository root)
 

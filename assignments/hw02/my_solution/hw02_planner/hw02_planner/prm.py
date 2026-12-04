@@ -33,19 +33,43 @@ class Roadmap:
 
 
 def edge_is_free(cspace: GridMap, a, b):
-    """Check the straight segment a -> b along its entire length.
+    """Reject a segment if it touches any occupied or out-of-bounds cell.
 
-    Points are taken every half cell, so no cell the segment crosses can be
-    skipped. The edge is rejected if any point is in an occupied configuration-
-    space cell or outside the map.
+    Grid-line intersections divide the segment into pieces inside single cells.
+    Check their midpoints and all cells adjacent to each intersection. This also
+    checks both sides of an edge along a grid line and all four cells at a corner.
     """
-    length = float(np.hypot(b[0] - a[0], b[1] - a[1]))
-    step = cspace.resolution / 2
-    count = max(2, int(np.ceil(length / step)) + 1)
-    t = np.linspace(0.0, 1.0, count)
-    xs = a[0] + t * (b[0] - a[0])
-    ys = a[1] + t * (b[1] - a[1])
-    return bool(cspace.is_free(xs, ys).all())
+    start = (np.asarray(a, dtype=float) - [cspace.origin_x, cspace.origin_y]) / cspace.resolution
+    end = (np.asarray(b, dtype=float) - [cspace.origin_x, cspace.origin_y]) / cspace.resolution
+    if not (np.isfinite(start).all() and np.isfinite(end).all()):
+        return False
+    if not (0 <= start[0] < cspace.columns and 0 <= end[0] < cspace.columns and
+            0 <= start[1] < cspace.rows and 0 <= end[1] < cspace.rows):
+        return False
+    delta = end - start
+    crossings = [np.array([0.0, 1.0])]
+    for initial, final, change in zip(start, end, delta):
+        if change != 0:
+            lines = np.arange(np.floor(min(initial, final)) + 1,
+                              np.ceil(max(initial, final)))
+            crossings.append((lines - initial) / change)
+    times = np.sort(np.concatenate(crossings))
+    times = np.concatenate((times, (times[:-1] + times[1:]) / 2))
+    points = start + times[:, None] * delta
+
+    # Snap numerical round-off at grid lines before considering adjacent cells.
+    nearest = np.rint(points)
+    on_line = np.abs(points - nearest) <= 1e-10
+    points = np.where(on_line, nearest, points)
+    cells = np.floor(points).astype(int)
+    for x_offset in (0, 1):
+        columns = cells[:, 0] - (on_line[:, 0] & bool(x_offset))
+        for y_offset in (0, 1):
+            rows = cells[:, 1] - (on_line[:, 1] & bool(y_offset))
+            inside = (rows >= 0) & (rows < cspace.rows) & (columns >= 0) & (columns < cspace.columns)
+            if not inside.all() or cspace.occupied[rows, columns].any():
+                return False
+    return True
 
 
 def sample_free_points(cspace: GridMap, count, rng):
@@ -56,7 +80,7 @@ def sample_free_points(cspace: GridMap, count, rng):
 
 
 def build_roadmap(cspace: GridMap, start, goal, sample_count, rng,
-                  neighbours_per_node=12, max_edge_length=1.5):
+                  neighbours_per_node=16, max_edge_length=1.5):
     """Sample, then connect every node to up to k nearest neighbours within max_edge_length."""
     samples = sample_free_points(cspace, sample_count, rng)
     nodes = np.vstack([start, goal, samples])

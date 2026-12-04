@@ -1,9 +1,11 @@
 """Offline tests for grid conversion, inflation, edge checking and A*.
 
-Run from the repository root (inside the pixi shell, environment sourced):
-    python -m pytest -q assignments/hw02/my_solution/hw02_planner/test
+Run from the repository root after sourcing ROS and the HW2 environment:
+    python3 -m pytest -q assignments/hw02/my_solution/hw02_planner/test
 """
 import math
+from types import SimpleNamespace
+from unittest.mock import Mock
 
 import numpy as np
 import pytest
@@ -54,6 +56,19 @@ def test_single_obstacle_cell_grows_into_disc_of_planning_radius():
     assert cspace.is_free(cx + 0.36, cy)             # clearly outside: free
 
 
+def test_inflation_protects_every_point_in_a_free_cell():
+    grid = empty_room(border=False)
+    grid.occupied[40, 40] = True
+    cspace = build_configuration_space(grid, robot_radius=0.30)
+    # Distance between each cell's square and the occupied square, independently
+    # of the distance-transform approximation used by the implementation.
+    rows, columns = np.indices(grid.occupied.shape)
+    dx = np.maximum(np.abs(columns - 40) - 1, 0) * RES
+    dy = np.maximum(np.abs(rows - 40) - 1, 0) * RES
+    assert np.all(cspace.occupied[np.hypot(dx, dy) <= 0.30])
+    assert not cspace.is_free(1.300001, 1.125001)
+
+
 def test_unknown_cells_are_treated_as_obstacles():
     class Info:                                       # minimal stand-in for an OccupancyGrid
         width, height, resolution = 80, 80, RES
@@ -93,6 +108,76 @@ def test_edge_that_leaves_the_map_is_rejected():
 def test_edge_in_open_space_is_accepted():
     cspace = build_configuration_space(empty_room(), robot_radius=0.30)
     assert edge_is_free(cspace, (0.5, 0.5), (1.5, 1.5))
+
+
+@pytest.mark.parametrize('a,b', [
+    ((0.99, 1.02), (1.02, 0.99)),  # cuts a tiny piece of the corner
+    ((0.5, 1.5), (1.5, 0.5)),      # touches only the corner
+    ((1.0, 0.5), (1.0, 1.5)),      # follows the boundary of an occupied cell
+    ((0.5, 1.0), (1.5, 1.0)),
+    ((1.0, 1.0), (1.0, 1.0)),      # a point on the corner
+])
+def test_edge_rejects_occupied_corner_or_boundary_contact(a, b):
+    occupied = np.zeros((4, 4), dtype=bool)
+    occupied[1, 1] = True
+    grid = GridMap(occupied, 1.0, 0.0, 0.0)
+    assert not edge_is_free(grid, a, b)
+    assert not edge_is_free(grid, b, a)
+
+
+def test_edge_on_free_grid_boundary_is_accepted():
+    grid = GridMap(np.zeros((4, 4), dtype=bool), 1.0, 0.0, 0.0)
+    assert edge_is_free(grid, (1.0, 0.5), (1.0, 2.5))
+
+
+def test_edge_checker_matches_independent_segment_rectangle_intersections():
+    def intersects_cell(a, b, row, column):
+        lower, upper = 0.0, 1.0
+        for start, end, minimum in zip(a, b, (column, row)):
+            delta = end - start
+            if delta == 0:
+                if not minimum <= start <= minimum + 1:
+                    return False
+                continue
+            enter, leave = sorted(((minimum - start) / delta,
+                                   (minimum + 1 - start) / delta))
+            lower, upper = max(lower, enter), min(upper, leave)
+            if lower > upper:
+                return False
+        return True
+
+    occupied = np.zeros((5, 5), dtype=bool)
+    occupied[1, 2] = occupied[3, 1] = True
+    grid = GridMap(occupied, 1.0, 0.0, 0.0)
+    rng = np.random.default_rng(42)
+    for a, b in rng.uniform(0.001, 4.999, size=(300, 2, 2)):
+        expected = not (intersects_cell(a, b, 1, 2) or intersects_cell(a, b, 3, 1))
+        assert edge_is_free(grid, a, b) == expected
+
+
+@pytest.mark.parametrize('invalid', ['start', 'goal'])
+def test_node_reports_invalid_endpoint_without_a_roadmap(invalid):
+    pytest.importorskip('rclpy')
+    from hw02_planner.planner_node import PlannerNode
+
+    grid = empty_room()
+    info = SimpleNamespace(height=grid.rows, width=grid.columns, resolution=RES,
+                           origin=SimpleNamespace(position=SimpleNamespace(x=0.0, y=0.0)))
+    node = Mock()
+    node.map_msg = SimpleNamespace(info=info, data=grid.to_msg_data())
+    point = lambda x, y: SimpleNamespace(pose=SimpleNamespace(position=SimpleNamespace(x=x, y=y)))
+    node.start_msg = point(0.01, 0.01) if invalid == 'start' else point(1.0, 1.0)
+    node.goal_msg = point(0.01, 0.01) if invalid == 'goal' else point(1.0, 1.0)
+    node.seed = 0
+    node.shortcut = True
+
+    PlannerNode.plan_route(node)
+
+    assert node.result.roadmap is None
+    assert node.state == 'done'
+    node.publish_roadmap.assert_not_called()
+    node.set_status.assert_any_call('no_path_found')
+    node.robot.go_to.assert_not_called()
 
 
 # ---- A* --------------------------------------------------------------------

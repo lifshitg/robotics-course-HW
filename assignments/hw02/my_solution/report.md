@@ -17,16 +17,11 @@ resolution (0.025 m) and origin as `/map`.
 * **Input cells.** Every value other than 0 is an obstacle, so occupied (100)
   *and* unknown (−1) cells block the robot. The map border is a ring of occupied
   cells, so the walls are inflated by the same rule as the pillars.
-* **Inflation.** `scipy.ndimage.distance_transform_edt` gives, for each cell, the
-  distance from its centre to the centre of the nearest obstacle cell. An obstacle
-  cell is a square, and its nearest corner can be up to half a diagonal closer than
-  its centre, so a cell is blocked when
-
-  ```text
-  distance_between_centres <= r + resolution / sqrt(2)   = 0.30 + 0.0177 m
-  ```
-
-  The added term accounts for the area of the occupied cell, as required.
+* **Inflation.** For each offset between grid cells, calculate the minimum distance
+  between the two cell squares. A dilation kernel blocks a candidate cell when
+  that distance to any obstacle square is at most 0.30 m. Every point in a free
+  cell therefore has the required clearance from every raw occupied cell. Whole
+  cells are marked blocked, so the resulting map is conservatively discretized.
 * **Grid ↔ world.** `column = floor((x − origin_x)/res)`, `row = floor((y − origin_y)/res)`;
   data is row-major (`data[row*width + column]`), rows grow with Y. Figures use
   `origin='lower'` so they match Gazebo and RViz.
@@ -49,11 +44,8 @@ The same 0.60 m is needed between a pillar and a wall. The outer pillars (centre
 | `blocked` (x = 4) | 1.02 m everywhere | 0.22 m | all closed |
 
 The two open `mixed` gaps are on opposite sides of y = 3, so the route must go up
-through the first column and down through the second. They are also very narrow
-in configuration space: the largest clearance on the line x = 5 is 0.350 m
-against a blocking distance of 0.318 m, leaving a corridor only about 6 cm wide
-for the robot's centre (about 11 cm at x = 3). The right-hand panels of the
-`*_cspace.png` figures show this.
+through the first column and down through the second. They are narrow after
+inflation; the right-hand panels of the `*_cspace.png` figures show the free cells.
 
 ![wide_seed0_cspace.png](figures/wide_seed0_cspace.png)
 ![Physical map vs configuration space, mixed](figures/mixed_seed0_cspace.png)
@@ -65,15 +57,14 @@ for the robot's centre (about 11 cm at x = 3). The right-hand panels of the
   `numpy.random.default_rng([seed, attempt])`; points in occupied
   configuration-space cells are discarded. Start and goal are added as nodes 0 and 1
   and are connected with the same rules as the samples.
-* **Neighbours.** A `cKDTree` gives each node its **k = 12** nearest neighbours
+* **Neighbours.** A `cKDTree` gives each node its **k = 16** nearest neighbours
   within **1.5 m**. Each pair is checked once and the graph is undirected.
-* **Edge check.** Each candidate edge is walked from end to end in steps of half a
-  cell (0.0125 m), endpoints included, so no crossed cell can be skipped. The edge
-  is rejected if any point lies in an occupied configuration-space cell or outside
-  the map.
-* **Why these values.** Uniform samples rarely land inside the 6 cm `mixed`
+* **Edge check.** Grid-line intersections divide each segment into pieces within
+  cells. The checker examines each piece and all cells touched at grid lines and
+  corners; a touched occupied cell or an out-of-map segment rejects the edge.
+* **Why these values.** Uniform samples rarely land inside the narrow `mixed`
   corridor, but an edge between nodes on either side of a gap can pass through it.
-  Fairly long edges (1.5 m) and k = 12 give such edges a good chance; longer or more
+  Fairly long edges (1.5 m) and k = 16 give such edges a good chance; longer or more
   edges mainly cost time.
 
 ### Retry policy and finite budget
@@ -117,14 +108,16 @@ full-length edge check** as the roadmap edges, then repeats from there.
 * Waypoints are the points of the shortened route after the start. A 10 Hz timer runs a small state
   machine: send waypoint *i* with `go_to`, keep spinning until its future is done,
   then continue on success or stop the whole sequence on failure (status `failed`).
-  Nothing ever blocks inside a callback.
+  Waypoint execution does not block a callback waiting for a movement result.
+  Planning and figure generation run synchronously when the inputs arrive.
 * Statuses on `/hw02/planner_status`: `planning` → `path_found` → `executing` →
   `completed`, or `no_path_found` / `failed`.
 * Outputs: `/hw02/cspace`, `/hw02/roadmap` (sphere list of nodes + line list of
   accepted edges), `/hw02/planned_path` (only when a path exists).
 * If there is no path the robot is never commanded; the node keeps spinning so the
   observer can confirm the robot stays still.
-* On Ctrl+C the node cancels the pending goal and spins briefly so the cancel is sent.
+* On interruption the node attempts to cancel any pending goal. ROS shutdown can
+  race with that cleanup; a shutdown traceback was observed once after completion.
 
 ## 5. Build, run and dependencies
 
@@ -161,7 +154,7 @@ planner, each command in its own terminal:
 
 ```bash
 # Terminal A: simulation (add rviz:=true to see the cspace, roadmap and path)
-ros2 launch hw02_sim simulation.launch.py
+ros2 launch hw02_sim simulation.launch.py layout:=mixed
 
 # Terminal B: independent observer
 ros2 run hw02_sim check_navigation --layout mixed --timeout 300
@@ -176,69 +169,40 @@ runs. Stop all three and restart the simulation between runs. Add
 `-p shortcut:=false` to the planner to drive every A* point instead of the
 shortened route.
 
-**Readiness:** all seven checks passed before every run (advancing clock, raw map,
-start/goal, fresh robot pose, live contact monitoring, map/base TF, go-to helper).
-The setup examples `read_map.py` and `move_demo.py` both passed, and the public
-tests passed (9 geometry, 12 motion helper).
+**Readiness:** the earlier setup record reports passing the seven readiness checks
+and the `read_map.py` and `move_demo.py` examples. After the clearance and edge
+checker changes, the public geometry and motion tests were rerun; the independent
+navigation observer was started before every new demonstration below.
 
 ## 6. Results
 
-All runs used k = 12, maximum edge 1.5 m, the 1000 → 2000 → 5000 schedule and
+All runs used k = 16, maximum edge 1.5 m, the 1000 → 2000 → 5000 schedule and
 shortcutting (the default). Every run was on a fresh world in a private ROS domain.
 
 | Layout | Seed | Attempts (samples) | Retries | Nodes | Edges | Planning time | A* path | Driven route | Execution | Observer |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| `wide` | 0 | 1000 | 0 | 579 | 4024 | 0.08 s | 20 pts, 7.48 m | **2 pts**, 6.00 m | completed, 32 s | PASS (1.9 cm) |
-| `wide` | 1 | 1000 | 0 | 585 | 4029 | 0.08 s | 18 pts, 6.16 m | **2 pts**, 6.00 m | completed, 32 s | PASS (1.8 cm) |
-| `wide` | 2 | 1000 | 0 | 621 | 4254 | 0.08 s | 16 pts, 6.07 m | **2 pts**, 6.00 m | completed, 32 s | PASS (1.8 cm) |
-| `mixed` | 0 | 1000 → 2000 | 1 | 1115 | 7656 | 0.23 s | 24 pts, 6.81 m | **6 pts**, 6.69 m | completed, 49 s | PASS (1.8 cm) |
-| `mixed` | 1 | 1000 | 0 | 535 | 3749 | 0.12 s | 17 pts, 6.89 m | **6 pts**, 6.82 m | completed, 122 s* | PASS (1.7 cm) |
-| `mixed` | 2 | 1000 → 2000 | 1 | 1124 | 7771 | 0.50 s | 23 pts, 6.83 m | **7 pts**, 6.67 m | completed, 55 s | PASS (1.8 cm) |
-| `blocked` | 0 | 1000 → 2000 → 5000 | 2 | 3409 | 23171 | 0.98 s | — | — | not started | PASS (no path, no movement) |
+| `wide` | 0 | 1000 | 0 | 575 | 5240 | 0.33 s | 17 pts, 7.41 m | 2 pts, 6.00 m | completed, 31.9 s | PASS (1.80 cm) |
+| `wide` | 1 | 1000 | 0 | 579 | 5279 | 0.33 s | 14 pts, 6.07 m | 2 pts, 6.00 m | completed, 32.3 s | PASS (1.85 cm) |
+| `wide` | 2 | 1000 | 0 | 616 | 5607 | 0.34 s | 15 pts, 6.05 m | 2 pts, 6.00 m | completed, 32.2 s | PASS (1.81 cm) |
+| `mixed` | 0 | 1000 → 2000 | 1 | 1101 | 10004 | 0.87 s | 20 pts, 6.74 m | 7 pts, 6.67 m | completed, 51.2 s | PASS (1.63 cm) |
+| `mixed` | 1 | 1000 | 0 | 530 | 4876 | 0.30 s | 15 pts, 6.78 m | 6 pts, 6.75 m | completed, 50.1 s | PASS (1.57 cm) |
+| `mixed` | 2 | 1000 → 2000 | 1 | 1113 | 10152 | 0.86 s | 21 pts, 6.78 m | 7 pts, 6.68 m | completed, 51.4 s | PASS (1.90 cm) |
+| `blocked` | 0 | 1000 → 2000 → 5000 | 2 | 3397 | 30411 | 2.74 s | — | — | not started | PASS (no path, no movement) |
 
-* **Nodes / edges** are for the last attempt; nodes include start and goal (a
-  draw of 1000 samples keeps the 53–66 % that are free).
-* **Planning time** is wall-clock time for all attempts (sampling, edge checks
-  and A*), not counting figure saving. It varied with machine load between runs.
-* **A\* path / driven route**: points include the start, so the robot receives
-  (points − 1) `go_to` requests. The route length is the length actually driven.
-* **Execution** is wall time from the first `go_to` to `completed`
-  (Gazebo real-time factor 1).
+* **Nodes / edges** are for the final attempt; nodes include start and goal.
+* **Planning time** is the wall-clock time for all roadmap attempts and A* searches,
+  excluding figure generation and execution. It varies with machine load.
+* **A* path / driven route** are planned lengths; points include start. The robot
+  receives one `go_to` request per route point after the start. Execution time is
+  wall time from the first waypoint command to the completed status.
 * **Observer** is the independent `check_navigation` verdict: arrival within
-  0.10 m (the measured final error is shown), stopped for two simulated seconds, no
-  wall/pillar contact. For `blocked` it means `no_path_found` was published and
-  the robot stayed within 0.03 m of the start.
+  0.10 m (the final error is shown), stopped for two simulated seconds, and no
+  wall/pillar contact. For `blocked` it checks `no_path_found` and no movement.
 
-**Effect of shortcutting.** In `wide` the straight line from start to goal passes
-through the middle gaps, so the robot drives one 6 m leg instead of 15–19 short
-ones. In `mixed` the route keeps 5–6 legs, because it must bend to go up through
-the x = 3 gap and down through the x = 5 gap; the long legs thread the narrow
-corridors without contact. Execution time dropped from 71–90 s to 32 s in `wide`,
-and from 80–100 s to 49–55 s in `mixed` (seeds 0 and 2; earlier runs that drove
-every A* point).
-
-\* In `mixed` seed 1, the first leg (1.75 m) took 83 s against about 11 s
-expected; the other legs took normal times (6–13 s). Replaying the helper's
-steering law on that leg gives 11 s, and the similar first legs of seeds 0 and 2
-were normal. The slowdown therefore came from the simulation, not the route; its
-cause was not identified. The run still passed the observer.
-
-`wide` always succeeds with 1000 samples. `mixed` needed a retry for seeds 0 and 2
-because 1000 samples did not produce an edge through one of the narrow gaps.
-`wide` seed 0's A* path went through the bottom gaps (y ≈ 1.2, 7.48 m) because its
-roadmap had no connected route through the middle gaps near y = 3. A* is optimal
-only within the roadmap it is given. Shortcutting still found the direct line,
-because the start and goal points are on its path and the straight segment between
-them is free.
-
-**A note on interference.** In an earlier batch, one `mixed` seed 2 run failed at a
-waypoint with an empty helper message, and a repeat failed with "Goal rejected".
-Gazebo's log showed *"Found additional publishers on /clock"*: another simulation
-was running on the same machine in the default ROS domain, so two `go_to` action
-servers were answering. The node handled this as required. It stopped the
-sequence, published `failed`, and sent no more goals. Since then every run uses
-its own `ROS_DOMAIN_ID` and `GZ_PARTITION`, as the setup guide recommends on
-shared machines.
+The stricter configuration-space grid and full-cell edge checks change the sampled
+roadmaps and paths compared with earlier runs. Sixteen neighbors improve the chance
+of connecting through the narrow mixed-layout passages while keeping retries bounded.
+Shortcutting uses the same edge check and reduces the number of waypoint stops.
 
 ### Figures
 
@@ -260,28 +224,26 @@ and goal in different roadmap components, so the node reported `no_path_found`
 and never moved.
 
 A PRM failure alone does **not** prove that no path exists: a finite set of random
-samples can miss a narrow passage. `mixed` shows this. Some seeds need the second
-or third attempt because 1000 samples happen not to produce an edge through the
-6 cm corridor. Testing ten seeds offline, `mixed` needed 1000 samples for seven,
-2000 for two and 5000 for one.
+samples can miss a narrow passage. `mixed` shows this: some seeds need a later
+attempt before the roadmap connects through the narrow passage.
 
-What makes `blocked` different is the geometry. Its largest clearance on the
-pillar line x = 4 is 0.10 m, far below the 0.318 m blocking distance, so the
-inflated pillars and walls form one solid barrier. The free configuration-space
-cells around the start and around the goal are separate connected components of
-the grid. A connected-component check confirms this, and the `blocked_seed0_cspace.png`
-figure shows it. No number of samples could connect them. The PRM result is consistent
-with that, but the proof comes from configuration space, not from the PRM.
+What makes `blocked` different is its geometry: the 0.22 m gaps between adjacent
+pillars are too narrow for the 0.60 m planning diameter, and the outer gaps at the
+walls are narrower still. The free cells around start and goal also form separate
+components of the conservative configuration-space grid. Thus no roadmap based on
+this grid can connect them; the independent physical-gap argument explains why the
+barrier is impassable even without grid discretization.
 
 ## 8. Tests
 
-`hw02_planner/test/test_planning.py` (16 tests, all pass) covers:
+`hw02_planner/test/test_planning.py` (26 parametrized test cases, all pass) covers:
 
 * world ↔ cell conversion (row = Y, column = X) and points outside the map;
-* inflation of a single cell to the planning radius, unknown cells as obstacles,
-  wall inflation;
-* full-edge checking: an edge with free endpoints but an obstacle in the middle is
-  rejected, edges leaving the map are rejected, open-space edges are accepted;
+* inflation of entire cells to the planning radius, unknown cells as obstacles,
+  wall inflation, and independently calculated square-to-square clearance;
+* edge checks at obstacle corners and boundaries, outside the map and in open
+  space, including comparison against independent segment–rectangle intersections;
+* invalid start and goal handling without publishing a nonexistent roadmap;
 * A* picks the shorter of two routes and returns `None` for a disconnected goal;
 * shortcutting: a straight free path collapses to start and goal, and a path
   around a wall keeps its corner point instead of cutting through the wall;

@@ -91,7 +91,8 @@ class PlannerNode(Node):
                 f'{attempt.edges} edges, {attempt.seconds:.2f} s, path={attempt.found_path}')
 
         self.publish_cspace(self.result.cspace)
-        self.publish_roadmap(self.result.roadmap)
+        if self.result.roadmap is not None:
+            self.publish_roadmap(self.result.roadmap)
         self.save_figures(raw, start, goal)
 
         if not self.result.found:

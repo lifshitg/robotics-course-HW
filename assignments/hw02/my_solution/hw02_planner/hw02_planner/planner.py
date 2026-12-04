@@ -19,7 +19,7 @@ from .cspace import build_configuration_space
 from .prm import GOAL, START, build_roadmap, edge_is_free
 
 SAMPLE_SCHEDULE = (1000, 2000, 5000)
-NEIGHBOURS_PER_NODE = 12
+NEIGHBOURS_PER_NODE = 16
 MAX_EDGE_LENGTH = 1.5   # metres
 
 
