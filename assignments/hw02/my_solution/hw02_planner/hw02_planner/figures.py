@@ -1,7 +1,5 @@
 """The report figures and results table: ros2 run hw02_planner make_figures"""
 
-from __future__ import annotations
-
 import argparse
 import time
 from pathlib import Path
@@ -101,15 +99,18 @@ def _panel_title(layout, seed, result):
     return f'{layout}, seed {seed}: NO PATH ({result.reason})\n{detail}'
 
 
-def _legend_handles():
+def _legend_handles(with_plan):
+    """Legend entries; the roadmap and path entries only for the planning figures."""
     from matplotlib.lines import Line2D
     from matplotlib.patches import Patch
-    return [Patch(color=_PHYSICAL, label='obstacle (raw map)'),
-            Patch(color=_CSPACE_ONLY, label='forbidden for the centre (C-space only)'),
-            Line2D([], [], color=_ROADMAP, lw=0.8, label='roadmap edge / sample'),
-            Line2D([], [], color=_PATH, lw=2.2, marker='o', ms=3.5, label='planned path'),
-            Line2D([], [], color='black', marker='^', ls='', ms=9, label='start'),
-            Line2D([], [], color='black', marker='*', ls='', ms=12, label='goal')]
+    handles = [Patch(color=_PHYSICAL, label='obstacle (raw map)'),
+               Patch(color=_CSPACE_ONLY, label='forbidden for the centre (C-space only)')]
+    if with_plan:
+        handles += [Line2D([], [], color=_ROADMAP, lw=0.8, label='roadmap edge / sample'),
+                    Line2D([], [], color=_PATH, lw=2.2, marker='o', ms=3.5,
+                           label='planned path')]
+    return handles + [Line2D([], [], color='black', marker='^', ls='', ms=9, label='start'),
+                      Line2D([], [], color='black', marker='*', ls='', ms=12, label='goal')]
 
 
 def _results_rows(layout, cspace_s, results, params):
@@ -157,14 +158,14 @@ def main(args=None) -> None:
             if result.found:                       # never draw a route that was not found
                 plot_path(result.path, ax)
             plot_start_goal(scenario.START, scenario.GOAL, ax)
-        fig.legend(handles=_legend_handles(), loc='lower center', ncol=6, fontsize=8)
+        fig.legend(handles=_legend_handles(with_plan=True), loc='lower center', ncol=6, fontsize=8)
         fig.tight_layout(rect=(0, 0.06, 1, 1))
         fig.savefig(options.out / f'plan_{layout}.png', dpi=130)
         plt.close(fig)
         rows += _results_rows(layout, cspace_s, results, params)
 
     comparison.tight_layout(rect=(0, 0.08, 1, 0.97))
-    comparison.legend(handles=_legend_handles()[:2] + _legend_handles()[4:], loc='lower center',
+    comparison.legend(handles=_legend_handles(with_plan=False), loc='lower center',
                       ncol=4, fontsize=8)
     comparison.savefig(options.out / 'cspace_comparison.png', dpi=130)
     plt.close(comparison)

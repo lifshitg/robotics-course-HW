@@ -1,7 +1,5 @@
 """A* over the roadmap, with the straight-line distance to the goal as the heuristic."""
 
-from __future__ import annotations
-
 import heapq
 import math
 

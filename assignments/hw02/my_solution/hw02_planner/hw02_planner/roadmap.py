@@ -1,7 +1,5 @@
 """The probabilistic roadmap: free samples, each connected to its k nearest neighbours."""
 
-from __future__ import annotations
-
 import numpy as np
 
 DRAWS_PER_SAMPLE = 20       # finite sampling budget, even on a map with no free space
@@ -13,7 +11,7 @@ class Roadmap:
     def __init__(self, cspace, *, num_samples: int, num_neighbors: int, seed: int):
         """Sample up to `num_samples` free configurations and connect them."""
         self._cspace = cspace
-        self.num_neighbors = num_neighbors
+        self._num_neighbors = num_neighbors
         self._points: list[tuple[float, float]] = []
         self._adjacency: list[dict[int, float]] = []     # _adjacency[i] = {j: cost}
         self._num_edges = 0
@@ -51,7 +49,7 @@ class Roadmap:
         if exclude is not None:
             distances[exclude] = np.inf
         # stable sort: ties keep index order, so the roadmap is reproducible
-        order = np.argsort(distances, kind='stable')[:self.num_neighbors]
+        order = np.argsort(distances, kind='stable')[:self._num_neighbors]
         return [int(j) for j in order if j != exclude]
 
     def _try_edge(self, i: int, j: int) -> None:

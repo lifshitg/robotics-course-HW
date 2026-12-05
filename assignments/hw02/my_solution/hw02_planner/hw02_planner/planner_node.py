@@ -1,7 +1,5 @@
 """HW2 planner node: plans once map, start and goal arrive, publishes, drives the route."""
 
-from __future__ import annotations
-
 import signal
 import time
 
@@ -53,7 +51,7 @@ class PlannerNode(Node):
         self._status_pub = self.create_publisher(String, topics.PLANNER_STATUS_TOPIC, latched)
 
         self._robot = RobotClient(self)     # the course's one-target go-to helper
-        self._path = None                   # the planned waypoints, once found
+        self._total = 0                     # number of waypoints to drive
         self._remaining = []                # waypoints not reached yet; [0] is being driven to
         self._driving = None                # future of the active go_to
 
@@ -88,7 +86,7 @@ class PlannerNode(Node):
         self._planned = True            # first: a /map arriving later cannot plan again
         try:
             self._plan()
-        except Exception as error:      # noqa: BLE001 -- report any failure, never crash silently
+        except Exception as error:      # report any failure, never crash silently
             self.get_logger().error(f'planning failed: {error!r}')
             self._publish_status(topics.STATUS_FAILED)
 
@@ -103,7 +101,8 @@ class PlannerNode(Node):
         cspace = ConfigurationSpace(grid, resolution, origin,
                                     planning_radius=self._planning_radius,
                                     edge_check_step=self._edge_check_step)
-        self._cspace_pub.publish(ros_messages.cspace_to_occupancy_grid(cspace, stamp))
+        cspace_msg = ros_messages.cspace_to_occupancy_grid(cspace, self._map.info, stamp)
+        self._cspace_pub.publish(cspace_msg)
 
         result = prm.plan(cspace, start, goal, **self._plan_args)
         self._roadmap_pub.publish(ros_messages.roadmap_to_marker_array(result.roadmap, stamp))
@@ -130,14 +129,14 @@ class PlannerNode(Node):
     # --- execution: one go_to at a time, chained by done-callbacks ---
     def _follow(self, path) -> None:
         """Drive the planned waypoints; path[0] is the start, where the robot stands."""
-        self._path = path
+        self._total = len(path) - 1
         self._remaining = list(path[1:])
         self._publish_status(topics.STATUS_EXECUTING)
         self._send_next()
 
     def _send_next(self) -> None:
         if not self._remaining:
-            self.get_logger().info(f'all {len(self._path) - 1} waypoints reached')
+            self.get_logger().info(f'all {self._total} waypoints reached')
             self._publish_status(topics.STATUS_COMPLETED)
             return
         x, y = self._remaining[0]
@@ -152,10 +151,10 @@ class PlannerNode(Node):
             if not reply.success:
                 raise RuntimeError(f'go_to {self._remaining[0]} failed: {reply.message}')
             self._remaining.pop(0)
-            done = len(self._path) - 1 - len(self._remaining)
-            self.get_logger().info(f'waypoint {done}/{len(self._path) - 1} reached')
+            done = self._total - len(self._remaining)
+            self.get_logger().info(f'waypoint {done}/{self._total} reached')
             self._send_next()
-        except Exception as error:      # noqa: BLE001 -- a done-callback must not raise
+        except Exception as error:      # a done-callback must not raise
             self._remaining = []
             self.get_logger().error(f'execution stopped: {error}')
             self._publish_status(topics.STATUS_FAILED)

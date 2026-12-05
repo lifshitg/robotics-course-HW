@@ -1,7 +1,5 @@
 """Configuration space: the inflated grid, and the point and segment checks."""
 
-from __future__ import annotations
-
 import math
 
 import numpy as np
@@ -67,11 +65,17 @@ class ConfigurationSpace:
         row = np.floor_divide(np.subtract(y, self.origin_y), self.resolution)
         return row.astype(int), column.astype(int)
 
+    def _inside(self, rows, columns) -> bool:
+        """All (row, column) inside the grid. Check this before indexing: a negative
+        index would silently wrap around the array."""
+        rows_inside = np.all((0 <= rows) & (rows < self.height))
+        columns_inside = np.all((0 <= columns) & (columns < self.width))
+        return bool(rows_inside and columns_inside)
+
     def is_free(self, x: float, y: float) -> bool:
         """True when the robot centre may be placed at (x, y); outside the map is not free."""
         row, column = self.world_to_grid(x, y)
-        # Bounds first: a negative index would silently wrap around the array.
-        if not (0 <= row < self.height and 0 <= column < self.width):
+        if not self._inside(row, column):
             return False
         return not bool(self.inflated[row, column])
 
@@ -86,9 +90,6 @@ class ConfigurationSpace:
         count = math.ceil(math.hypot(*(b - a)) / self.edge_check_step) + 1
         t = np.linspace(0.0, 1.0, count)
         rows, columns = self.world_to_grid(a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1]))
-        # Bounds first: a negative index would silently wrap around the array.
-        inside_rows = np.all((0 <= rows) & (rows < self.height))
-        inside_columns = np.all((0 <= columns) & (columns < self.width))
-        if not (inside_rows and inside_columns):
+        if not self._inside(rows, columns):
             return False
         return not bool(self.inflated[rows, columns].any())

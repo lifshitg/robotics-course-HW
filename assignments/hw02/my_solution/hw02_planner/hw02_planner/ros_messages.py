@@ -1,12 +1,10 @@
 """Conversions between ROS messages and the planner's plain data."""
 
-from __future__ import annotations
-
 import array
 
 import numpy as np
 from geometry_msgs.msg import Point, PoseStamped
-from nav_msgs.msg import MapMetaData, OccupancyGrid, Path
+from nav_msgs.msg import OccupancyGrid, Path
 from std_msgs.msg import ColorRGBA, Header
 from visualization_msgs.msg import Marker, MarkerArray
 
@@ -35,14 +33,10 @@ def _header(stamp) -> Header:
     return Header(stamp=stamp, frame_id=MAP_FRAME)
 
 
-def cspace_to_occupancy_grid(cspace, stamp) -> OccupancyGrid:
-    """/hw02/cspace: 100 where the robot centre may not be, 0 elsewhere; same metadata as /map."""
-    info = MapMetaData(map_load_time=stamp, resolution=cspace.resolution,
-                       width=cspace.width, height=cspace.height)
-    info.origin.position.x, info.origin.position.y = cspace.origin_x, cspace.origin_y
-    info.origin.orientation.w = 1.0
+def cspace_to_occupancy_grid(cspace, map_info, stamp) -> OccupancyGrid:
+    """/hw02/cspace: 100 where the robot centre may not be, 0 elsewhere; /map's metadata."""
     cells = np.where(cspace.inflated, 100, 0).astype(np.int8)
-    return OccupancyGrid(header=_header(stamp), info=info,
+    return OccupancyGrid(header=_header(stamp), info=map_info,
                          data=array.array('b', cells.tobytes()))
 
 

@@ -1,7 +1,5 @@
 """PRM planning: roadmap, start and goal, A*, and a larger roadmap if no route was found."""
 
-from __future__ import annotations
-
 import time
 from dataclasses import dataclass, field
 
