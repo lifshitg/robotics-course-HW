@@ -1,0 +1,2 @@
+[console_scripts]
+route_planner_node = route_planner.route_planner_node:main

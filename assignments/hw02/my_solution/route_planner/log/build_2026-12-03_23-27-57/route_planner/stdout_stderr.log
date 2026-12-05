@@ -1,0 +1,15 @@
+running develop
+running egg_info
+writing route_planner.egg-info/PKG-INFO
+writing dependency_links to route_planner.egg-info/dependency_links.txt
+writing entry points to route_planner.egg-info/entry_points.txt
+writing requirements to route_planner.egg-info/requires.txt
+writing top-level names to route_planner.egg-info/top_level.txt
+reading manifest file 'route_planner.egg-info/SOURCES.txt'
+writing manifest file 'route_planner.egg-info/SOURCES.txt'
+running build_ext
+Creating /home/tsn0w/Documents/robotics/robotics-course-HW/assignments/hw02/my_solution/route_planner/install/route_planner/lib/python3.12/site-packages/route-planner.egg-link (link to .)
+Installing route_planner_node script to /home/tsn0w/Documents/robotics/robotics-course-HW/assignments/hw02/my_solution/route_planner/install/route_planner/lib/route_planner
+
+Installed /home/tsn0w/Documents/robotics/robotics-course-HW/assignments/hw02/my_solution/route_planner/build/route_planner
+running symlink_data
