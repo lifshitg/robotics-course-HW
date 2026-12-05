@@ -97,8 +97,11 @@ robot can come at most about 6 mm closer to an obstacle than planned. The start 
 the goal are added as exact points and connected in the same way.
 
 A* then searches this graph, with edge lengths as costs and the straight-line
-distance to the goal as the heuristic. The heuristic never overestimates, so A*
-returns the shortest route in the roadmap, or nothing; never a partial route.
+distance to the goal as the heuristic. The heuristic never overestimates, because
+no edge is shorter than the straight line between its ends, so A* returns the
+shortest route in the roadmap, or nothing; never a partial route. The goal is
+accepted only when it is taken out of the queue, since until then a cheaper way to
+it may still be found.
 
 **How the numbers were chosen.** We tried many combinations on the real rooms.
 `wide` is easy: 500 samples with 10
@@ -129,19 +132,29 @@ Otherwise it builds one roadmap and searches it. If A* finds no route, it tries
 that also fails, it reports `no_path_found` and the robot does not move.
 
 Why exactly one retry: when a passable room fails, it is because the roadmap missed
-a narrow opening, and more samples make that less likely. In 200 seeds of `mixed`
-the first roadmap missed twice, and the retry found a route both times. But in a
+a narrow opening, and more samples make that less likely. In a separate test with
+200 seeds of `mixed` (the parameter comparison above used 50), the first roadmap
+missed twice, and the retry found a route both times. But in a
 room that has no route, every retry is wasted time: in `blocked` one retry raises
 the time to report "no path" from about 1 s to 4 s, and a second retry would take it
 to about 12 s. The limit is a number of attempts rather than a time limit, so the
 result does not depend on how fast the computer is.
 
+## Execution and failure handling
+
+The planner plans once, as soon as the map, the start and the goal have arrived. It
+reports `planning`, then `path_found` or `no_path_found`. With a path it reports
+`executing` and drives the route one waypoint at a time with the provided `go_to`.
+Each waypoint is sent only after the previous one has succeeded, from the callback
+that reports it, so the node never blocks while the robot drives. The last waypoint
+gives `completed`. If a `go_to` fails, the planner reports `failed` and sends nothing
+more; it does not retry or replan. With no path the robot never moves, and the node
+keeps running so its outputs stay available. Stopping the node (Ctrl+C) cancels the
+active `go_to`, so the robot stops.
+
 ## Results
 
 Each run restarted the simulation, started the public observer, then the planner.
-The robot drives the route one waypoint at a time with the provided `go_to`: the
-next waypoint is sent only after the previous one succeeded, and any failure stops
-the run with status `failed`.
 
 | Layout | Seed | Samples / neighbours | Retries | Planning time (s) | Nodes | Edges | Path length (m) | Waypoints | Execution (public observer) |
 |---|---|---|---|---|---|---|---|---|---|
