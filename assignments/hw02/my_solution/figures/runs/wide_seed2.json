@@ -1,0 +1,31 @@
+{
+ "label": "wide",
+ "seed": 2,
+ "n_initial": 600,
+ "n_per_retry": 600,
+ "max_retries": 4,
+ "k": 15,
+ "max_edge_len": 1.5,
+ "bridge_fraction": 0.3,
+ "rounds": 1,
+ "nodes": 600,
+ "edges": 5093,
+ "cspace_ms": 80.1,
+ "plan_ms": 1209.5,
+ "astar_length": 6.145,
+ "path_length": 6.0,
+ "waypoints": [
+  [
+   1.0,
+   3.0
+  ],
+  [
+   7.0,
+   3.0
+  ]
+ ],
+ "grid_connected": true,
+ "reason": "path found",
+ "outcome": "completed",
+ "exec_sim_s": 32.4
+}

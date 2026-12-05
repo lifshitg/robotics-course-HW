@@ -1,0 +1,21 @@
+{
+ "label": "blocked",
+ "seed": 0,
+ "n_initial": 600,
+ "n_per_retry": 600,
+ "max_retries": 4,
+ "k": 15,
+ "max_edge_len": 1.5,
+ "bridge_fraction": 0.3,
+ "rounds": 5,
+ "nodes": 3000,
+ "edges": 35903,
+ "cspace_ms": 106.8,
+ "plan_ms": 5836.2,
+ "astar_length": 0.0,
+ "path_length": 0.0,
+ "waypoints": [],
+ "grid_connected": false,
+ "reason": "no roadmap path after 5 rounds / 3000 samples",
+ "outcome": "no_path_found"
+}

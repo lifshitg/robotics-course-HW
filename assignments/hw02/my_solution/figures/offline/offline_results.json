@@ -1,0 +1,254 @@
+[
+ {
+  "layout": "wide",
+  "seed": 0,
+  "success": true,
+  "rounds": 1,
+  "nodes": 600,
+  "edges": 5099,
+  "ms": 168,
+  "astar_len": 6.138,
+  "path_len": 6.0,
+  "waypoints": 2,
+  "grid_connected": true,
+  "path": [
+   [
+    1.0,
+    3.0
+   ],
+   [
+    7.0,
+    3.0
+   ]
+  ]
+ },
+ {
+  "layout": "wide",
+  "seed": 1,
+  "success": true,
+  "rounds": 1,
+  "nodes": 600,
+  "edges": 5061,
+  "ms": 167,
+  "astar_len": 6.209,
+  "path_len": 6.0,
+  "waypoints": 2,
+  "grid_connected": true,
+  "path": [
+   [
+    1.0,
+    3.0
+   ],
+   [
+    7.0,
+    3.0
+   ]
+  ]
+ },
+ {
+  "layout": "wide",
+  "seed": 2,
+  "success": true,
+  "rounds": 1,
+  "nodes": 600,
+  "edges": 5067,
+  "ms": 254,
+  "astar_len": 6.084,
+  "path_len": 6.0,
+  "waypoints": 2,
+  "grid_connected": true,
+  "path": [
+   [
+    1.0,
+    3.0
+   ],
+   [
+    7.0,
+    3.0
+   ]
+  ]
+ },
+ {
+  "layout": "mixed",
+  "seed": 0,
+  "success": true,
+  "rounds": 1,
+  "nodes": 600,
+  "edges": 5075,
+  "ms": 174,
+  "astar_len": 6.73,
+  "path_len": 6.639,
+  "waypoints": 8,
+  "grid_connected": true,
+  "path": [
+   [
+    1.0,
+    3.0
+   ],
+   [
+    2.846,
+    3.615
+   ],
+   [
+    3.3,
+    3.6
+   ],
+   [
+    4.312,
+    2.61
+   ],
+   [
+    4.763,
+    2.427
+   ],
+   [
+    4.943,
+    2.393
+   ],
+   [
+    5.195,
+    2.405
+   ],
+   [
+    7.0,
+    3.0
+   ]
+  ]
+ },
+ {
+  "layout": "mixed",
+  "seed": 1,
+  "success": true,
+  "rounds": 1,
+  "nodes": 600,
+  "edges": 5041,
+  "ms": 214,
+  "astar_len": 6.759,
+  "path_len": 6.666,
+  "waypoints": 7,
+  "grid_connected": true,
+  "path": [
+   [
+    1.0,
+    3.0
+   ],
+   [
+    2.84,
+    3.644
+   ],
+   [
+    3.243,
+    3.654
+   ],
+   [
+    4.592,
+    2.476
+   ],
+   [
+    4.869,
+    2.401
+   ],
+   [
+    5.141,
+    2.374
+   ],
+   [
+    7.0,
+    3.0
+   ]
+  ]
+ },
+ {
+  "layout": "mixed",
+  "seed": 2,
+  "success": true,
+  "rounds": 1,
+  "nodes": 600,
+  "edges": 5085,
+  "ms": 171,
+  "astar_len": 6.774,
+  "path_len": 6.631,
+  "waypoints": 9,
+  "grid_connected": true,
+  "path": [
+   [
+    1.0,
+    3.0
+   ],
+   [
+    2.832,
+    3.597
+   ],
+   [
+    2.934,
+    3.612
+   ],
+   [
+    3.132,
+    3.6
+   ],
+   [
+    3.23,
+    3.579
+   ],
+   [
+    3.629,
+    3.421
+   ],
+   [
+    4.697,
+    2.406
+   ],
+   [
+    5.123,
+    2.39
+   ],
+   [
+    7.0,
+    3.0
+   ]
+  ]
+ },
+ {
+  "layout": "blocked",
+  "seed": 0,
+  "success": false,
+  "rounds": 5,
+  "nodes": 3000,
+  "edges": 35809,
+  "ms": 985,
+  "astar_len": 0.0,
+  "path_len": 0.0,
+  "waypoints": 0,
+  "grid_connected": false,
+  "path": []
+ },
+ {
+  "layout": "blocked",
+  "seed": 1,
+  "success": false,
+  "rounds": 5,
+  "nodes": 3000,
+  "edges": 35786,
+  "ms": 1029,
+  "astar_len": 0.0,
+  "path_len": 0.0,
+  "waypoints": 0,
+  "grid_connected": false,
+  "path": []
+ },
+ {
+  "layout": "blocked",
+  "seed": 2,
+  "success": false,
+  "rounds": 5,
+  "nodes": 3000,
+  "edges": 35939,
+  "ms": 1045,
+  "astar_len": 0.0,
+  "path_len": 0.0,
+  "waypoints": 0,
+  "grid_connected": false,
+  "path": []
+ }
+]

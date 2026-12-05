@@ -1,0 +1,55 @@
+{
+ "label": "mixed",
+ "seed": 0,
+ "n_initial": 600,
+ "n_per_retry": 600,
+ "max_retries": 4,
+ "k": 15,
+ "max_edge_len": 1.5,
+ "bridge_fraction": 0.3,
+ "rounds": 1,
+ "nodes": 600,
+ "edges": 5126,
+ "cspace_ms": 67.1,
+ "plan_ms": 886.2,
+ "astar_length": 6.892,
+ "path_length": 6.637,
+ "waypoints": [
+  [
+   1.0,
+   3.0
+  ],
+  [
+   2.786,
+   3.594
+  ],
+  [
+   3.356,
+   3.585
+  ],
+  [
+   4.316,
+   2.596
+  ],
+  [
+   4.763,
+   2.427
+  ],
+  [
+   5.025,
+   2.413
+  ],
+  [
+   5.214,
+   2.421
+  ],
+  [
+   7.0,
+   3.0
+  ]
+ ],
+ "grid_connected": true,
+ "reason": "path found",
+ "outcome": "completed",
+ "exec_sim_s": 53.6
+}
