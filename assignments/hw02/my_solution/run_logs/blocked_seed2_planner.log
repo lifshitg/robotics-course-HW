@@ -1,0 +1,4 @@
+[INFO] [1796493510.097888840] [hw02_planner]: waiting for /map, /hw02/start and /hw02/goal
+[INFO] [1796493510.286552173] [hw02_planner]: status: planning
+[INFO] [1796493510.882212923] [hw02_planner]: seed=2 samples=1000 k=10 max_edge_length=2.0 max_tries=3 | no roadmap path after 3 tries (last one with 4000 samples) | tries=3 time=0.59s nodes=3228 edges=17682
+[INFO] [1796493510.934215132] [hw02_planner]: status: no_path_found

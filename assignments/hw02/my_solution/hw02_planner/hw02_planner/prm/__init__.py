@@ -1,0 +1,1 @@
+"""Building the roadmap: configuration space, Halton sampling, collision rejection and edges."""

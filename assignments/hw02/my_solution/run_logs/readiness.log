@@ -1,0 +1,7 @@
+PASS: advancing clock
+PASS: raw map
+PASS: start/goal
+PASS: fresh robot pose
+PASS: live contact monitoring
+PASS: map/base TF
+PASS: go-to helper
