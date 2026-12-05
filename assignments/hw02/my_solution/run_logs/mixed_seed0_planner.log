@@ -1,0 +1,11 @@
+[INFO] [1796493012.854421346] [hw02_planner]: waiting for /map, /hw02/start and /hw02/goal
+[INFO] [1796493013.040350638] [hw02_planner]: status: planning
+[INFO] [1796493013.133873221] [hw02_planner]: seed=0 samples=1000 k=10 max_edge_length=2.0 max_tries=3 | path found on try 1 with 1000 samples | tries=1 time=0.09s nodes=662 edges=3710 astar_waypoints=22 route_waypoints=6 length=6.69m
+[INFO] [1796493013.143877929] [hw02_planner]: status: path_found
+[INFO] [1796493013.145276679] [hw02_planner]: status: executing
+[INFO] [1796493013.147288096] [hw02_planner]: go_to waypoint 1/5: (2.87, 3.65)
+[INFO] [1796493025.845657421] [hw02_planner]: go_to waypoint 2/5: (3.38, 3.54)
+[INFO] [1796493031.542459299] [hw02_planner]: go_to waypoint 3/5: (4.20, 2.62)
+[INFO] [1796493040.842500678] [hw02_planner]: go_to waypoint 4/5: (4.96, 2.33)
+[INFO] [1796493047.740922501] [hw02_planner]: go_to waypoint 5/5: (7.00, 3.00)
+[INFO] [1796493061.742358549] [hw02_planner]: status: completed
