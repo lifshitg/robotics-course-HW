@@ -1,0 +1,16 @@
+# HW2 planner parameters (reasons: report.md, "PRM parameters" and "Finite limits and retry").
+/**:
+  ros__parameters:
+    use_sim_time: true
+
+    # --- robot / configuration space ---
+    robot_radius: 0.25          # m, full footprint incl. wheels (given)
+    safety_margin: 0.05         # m, required margin (given); planning radius = 0.30 m
+
+    # --- PRM ---
+    seed: 0                     # runs required for seeds 0, 1 and 2 (launch argument)
+    num_samples: 2000
+    num_neighbors: 30           # the k nearest per node, no distance limit
+    edge_check_step: 0.0125     # m, half a cell
+    max_retries: 1              # at most one new roadmap after a failed search
+    retry_sample_growth: 2.0    # a retry uses 2x the samples and seed + 1000
