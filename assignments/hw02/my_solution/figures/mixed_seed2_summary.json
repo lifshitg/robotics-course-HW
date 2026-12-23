@@ -1,0 +1,36 @@
+{
+  "run": "mixed",
+  "seed": 2,
+  "outcome": "completed",
+  "sample_schedule": [
+    1000,
+    2000,
+    5000
+  ],
+  "neighbours_per_node": 16,
+  "max_edge_length_m": 1.5,
+  "shortcut": true,
+  "attempts": [
+    {
+      "samples_drawn": 1000,
+      "nodes": 571,
+      "edges": 5193,
+      "seconds": 0.3145642150011554,
+      "found_path": false
+    },
+    {
+      "samples_drawn": 2000,
+      "nodes": 1113,
+      "edges": 10152,
+      "seconds": 0.5505164499991224,
+      "found_path": true
+    }
+  ],
+  "planning_seconds": 0.865,
+  "path_length_m": 6.777,
+  "route_length_m": 6.682,
+  "astar_points": 21,
+  "route_points": 7,
+  "goals_sent": 6,
+  "goals_reached": 6
+}
